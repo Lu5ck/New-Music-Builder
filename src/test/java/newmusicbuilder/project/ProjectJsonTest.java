@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 import newmusicbuilder.assets.PictureCatalog;
 import newmusicbuilder.model.AppearanceKind;
 import newmusicbuilder.model.MediaKind;
@@ -30,11 +32,12 @@ class ProjectJsonTest {
         project.shopModId = "OtherShop";
         project.sampleRate = 48000;
         MediaRow row = project.rows.get(0);
-        row.price = 3;
+        row.prices.put(MediaKind.VINYL, 3);
+        row.prices.put(MediaKind.CD, null);
         row.split.put(MediaKind.CD, true);
         Track track = new Track();
         track.sourcePath = "a.mp3";
-        track.price = 75;
+        track.prices.put(MediaKind.CD, 75);
         row.sideA.add(track);
 
         Path file = temp.resolve("test" + ProjectJson.EXTENSION);
@@ -43,8 +46,8 @@ class ProjectJsonTest {
         Project loaded = ProjectJson.load(file);
         assertEquals(ProjectJson.toJson(project), ProjectJson.toJson(loaded));
         MediaRow loadedRow = loaded.rows.get(0);
-        assertEquals(3, loadedRow.price);
-        assertEquals(75, loadedRow.sideA.get(0).price);
+        assertEquals(Map.of(MediaKind.VINYL, 3), loadedRow.prices);
+        assertEquals(Map.of(MediaKind.CD, 75), loadedRow.sideA.get(0).prices);
         assertTrue(loadedRow.split.get(MediaKind.CD));
         assertEquals("OtherShop", loaded.shopModId);
     }
@@ -71,8 +74,8 @@ class ProjectJsonTest {
         assertEquals(List.of("One"), row.sideA.stream().map(track -> track.title).toList());
         assertEquals(List.of("Two"), row.sideB.stream().map(track -> track.title).toList());
         assertEquals("cassette:7", row.appearances.get(AppearanceKind.CASSETTE).key);
-        assertNull(row.price);
-        assertNull(row.sideA.get(0).price);
+        assertEquals(Map.of(), row.prices);
+        assertEquals(Map.of(), row.sideA.get(0).prices);
 
         // Unsaved work of the Python version is in a file with the project one level deeper.
         Files.writeString(file, "{\"current_path\": \"\", \"project\": " + json + ", \"text_tooltips_enabled\": true}");
@@ -93,12 +96,20 @@ class ProjectJsonTest {
         assertEquals(20, priceOf("\"price_b\": 20" + a + b));
         assertNull(priceOf("\"price_full\": 25" + a));
         assertEquals(5, priceOf("\"price\": 5, " + prices + a + b));
+
+        Files.writeString(temp.resolve("song.json"), "{\"mod_name\": \"Old\", \"media_rows\": [{\"row_mode\": \"singles\", "
+                + "\"tracks_a\": [{\"source_path\": \"one.wav\", \"price\": 250}]}]}");
+        assertEquals(Map.of(MediaKind.CASSETTE, 250, MediaKind.VINYL, 250, MediaKind.CD, 250),
+                ProjectJson.load(temp.resolve("song.json")).rows.get(0).sideA.get(0).prices);
     }
 
     private Integer priceOf(String row) throws IOException {
         Path file = temp.resolve("prices.json");
         Files.writeString(file, "{\"mod_name\": \"Old\", \"media_rows\": [{" + row + "}]}");
-        return ProjectJson.load(file).rows.get(0).price;
+        Map<MediaKind, Integer> prices = ProjectJson.load(file).rows.get(0).prices;
+        // One price for everything becomes the price of each medium.
+        assertEquals(1, Stream.of(MediaKind.values()).map(prices::get).distinct().count());
+        return prices.get(MediaKind.CASSETTE);
     }
 
     @Test

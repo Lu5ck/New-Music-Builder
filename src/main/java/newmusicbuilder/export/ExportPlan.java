@@ -96,16 +96,18 @@ public final class ExportPlan {
             String prefix = id + media.label;
             if (isSingle()) {
                 return List.of(new Item(
-                        prefix, title + " (" + media.label + ")", media, null, songs().get(0).track().price));
+                        prefix, title + " (" + media.label + ")", media, null,
+                        songs().get(0).track().prices.get(media)));
             }
             if (!row.exportsSplit(media)) {
-                return List.of(new Item(prefix, title + " (" + media.label + ")", media, null, row.price));
+                return List.of(new Item(prefix, title + " (" + media.label + ")", media, null,
+                        row.prices.get(media)));
             }
             List<Item> items = new ArrayList<>();
             for (Side side : Side.values()) {
                 // Whoever buys the A side has the B side, too.
                 items.add(new Item(prefix + side, title + " (" + media.label + " " + side + "-side)", media, side,
-                        side == Side.A ? row.price : null));
+                        side == Side.A ? row.prices.get(media) : null));
             }
             return items;
         }

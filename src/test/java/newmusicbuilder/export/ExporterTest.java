@@ -31,6 +31,7 @@ import newmusicbuilder.assets.PictureCatalog;
 import newmusicbuilder.audio.Ffmpeg;
 import newmusicbuilder.image.CoverTextures;
 import newmusicbuilder.model.AppearanceKind;
+import newmusicbuilder.model.MediaKind;
 import newmusicbuilder.model.MediaRow;
 import newmusicbuilder.model.Project;
 import newmusicbuilder.model.Track;
@@ -123,7 +124,7 @@ class ExporterTest {
 
     @Test
     void writesOneModInfoAndAllMediaToCommon() throws IOException {
-        row.price = 100;
+        row.prices.put(MediaKind.CASSETTE, 100);
         makeTextures();
         assertEquals(List.of(), exporter().problems());
         Exporter.Result result = exporter().run();
@@ -161,7 +162,7 @@ class ExporterTest {
 
     @Test
     void requiresEveryModOnce() throws IOException {
-        row.price = 100;
+        row.prices.put(MediaKind.CASSETTE, 100);
         project.parentModId = "\\NewMusic, KWRR_Shop,";
         project.shopModId = " \\KWRR_Shop";
         Path info = exporter().run().folder().resolve("Contents/mods/MyPack/42/mod.info");

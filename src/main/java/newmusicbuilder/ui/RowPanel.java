@@ -36,8 +36,9 @@ final class RowPanel extends JPanel implements SongTable.Owner {
     private final JCheckBox automaticTextures;
     private final Map<MediaKind, JCheckBox> enabled = new EnumMap<>(MediaKind.class);
     private final Map<MediaKind, JCheckBox> split = new EnumMap<>(MediaKind.class);
-    private final JTextField price = Ui.priceField();
-    private final JLabel priceHint = new JLabel();
+    private final Map<MediaKind, JTextField> prices = new EnumMap<>(MediaKind.class);
+    private final JPanel albumPrices = Ui.row();
+    private final JLabel singlesPriceHint = new JLabel("Set the prices of each song in the table below.");
     private final CardLayout songCards = new CardLayout();
     private final JPanel songs = new JPanel(songCards);
     private final SongTable sideA;
@@ -102,18 +103,25 @@ final class RowPanel extends JPanel implements SongTable.Owner {
             Ui.append(media, group);
         }
 
-        price.setToolTipText("Leave it empty to not sell the album");
-        Ui.onChange(price, text -> edit(() -> row.price = Ui.parsePrice(text)));
-        JPanel priceRow = new JPanel(new BorderLayout(8, 0));
-        priceRow.add(price, BorderLayout.WEST);
-        priceRow.add(priceHint, BorderLayout.CENTER);
+        for (MediaKind kind : MediaKind.values()) {
+            JTextField price = Ui.priceField();
+            price.setToolTipText("Price of the whole album on " + kind.label + ". Leave it empty to not sell it.");
+            Ui.onChange(price, text -> edit(() -> row.prices.put(kind, Ui.parsePrice(text))));
+            prices.put(kind, price);
+            JPanel group = Ui.row(new JLabel(kind.label), price);
+            group.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 20));
+            Ui.append(albumPrices, group);
+        }
+        JPanel priceRow = new JPanel(new BorderLayout());
+        priceRow.add(albumPrices, BorderLayout.WEST);
+        priceRow.add(singlesPriceHint, BorderLayout.CENTER);
 
         Ui.Form form = new Ui.Form();
         form.add("Name", name);
         form.add("Type", Ui.row(mixtape, singles));
         form.add("Cover", coverRow);
         form.add("Media", media);
-        form.add("Shop price", priceRow);
+        form.add("Shop prices", priceRow);
         coverPreview.setPreferredSize(new Dimension(Thumbnails.SIZE + 16, Thumbnails.SIZE));
         coverPreview.setHorizontalAlignment(JLabel.CENTER);
         JPanel top = new JPanel(new BorderLayout());
@@ -147,8 +155,8 @@ final class RowPanel extends JPanel implements SongTable.Owner {
         for (MediaKind kind : MediaKind.values()) {
             enabled.get(kind).setSelected(row.isEnabled(kind));
             split.get(kind).setSelected(row.split.get(kind));
+            prices.get(kind).setText(Ui.formatPrice(row.prices.get(kind)));
         }
-        price.setText(Ui.formatPrice(row.price));
         sideA.show(row.sideA);
         sideB.show(row.sideB);
         singleSongs.show(row.sideA);
@@ -187,16 +195,16 @@ final class RowPanel extends JPanel implements SongTable.Owner {
         coverPreview.setIcon(hasCover ? window.thumbnails().get(row.coverPath, this::updateState) : null);
         makeTextures.setEnabled(hasCover);
         cover.putClientProperty("JComponent.outline", row.coverPath.isEmpty() || hasCover ? null : "error");
-        price.setVisible(!row.singles);
-        priceHint.setText(row.singles
-                ? "Set the price of each song in the table below."
-                : "for the whole album, on each medium");
+        albumPrices.setVisible(!row.singles);
+        singlesPriceHint.setVisible(row.singles);
 
         boolean oneSide = row.sideA.isEmpty() != row.sideB.isEmpty();
         for (MediaKind kind : MediaKind.values()) {
             split.get(kind).setVisible(!row.singles);
             split.get(kind).setEnabled(row.isEnabled(kind) && !oneSide);
+            prices.get(kind).setEnabled(row.isEnabled(kind));
         }
+        singleSongs.repaint();
     }
 
     private void changeMode(boolean toSingles) {
@@ -266,5 +274,10 @@ final class RowPanel extends JPanel implements SongTable.Owner {
     @Override
     public List<File> chooseSongs() {
         return window.dialogs().songs();
+    }
+
+    @Override
+    public boolean isEnabled(MediaKind media) {
+        return row != null && row.isEnabled(media);
     }
 }

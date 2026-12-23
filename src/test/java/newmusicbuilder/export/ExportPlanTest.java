@@ -49,10 +49,13 @@ class ExportPlanTest {
         row.split.put(MediaKind.CASSETTE, true);
         row.split.put(MediaKind.VINYL, false);
         row.enabled.put(MediaKind.CD, false);
-        row.price = 10;
-        assertEquals(Map.of("AlbumCassetteA", 10, "AlbumVinyl", 10), sold());
+        row.prices.putAll(Map.of(MediaKind.CASSETTE, 10, MediaKind.VINYL, 20, MediaKind.CD, 30));
+        assertEquals(Map.of("AlbumCassetteA", 10, "AlbumVinyl", 20), sold());
 
-        row.price = null;
+        row.prices.put(MediaKind.CASSETTE, null);
+        assertEquals(Map.of("AlbumVinyl", 20), sold());
+
+        row.prices.clear();
         assertEquals(Map.of(), sold());
     }
 
@@ -60,21 +63,20 @@ class ExportPlanTest {
     void albumsWithOneSideAreSoldAsOneItem() {
         MediaRow row = row("Album");
         row.sideB.add(track("two"));
-        row.price = 20;
+        row.prices.putAll(Map.of(MediaKind.CASSETTE, 20, MediaKind.VINYL, 20, MediaKind.CD, 20));
         assertEquals(Map.of("AlbumCassette", 20, "AlbumVinyl", 20, "AlbumCD", 20), sold());
     }
 
     @Test
-    void everySingleHasItsOwnPrice() {
+    void everySingleHasItsOwnPrices() {
         MediaRow row = row("Singles");
         row.singles = true;
-        row.enabled.put(MediaKind.VINYL, false);
         row.enabled.put(MediaKind.CD, false);
-        row.price = 99;
+        row.prices.put(MediaKind.CASSETTE, 99);
         row.sideA.addAll(List.of(track("one"), track("two"), track("three")));
-        row.sideA.get(0).price = 5;
-        row.sideA.get(2).price = 7;
-        assertEquals(Map.of("oneCassette", 5, "threeCassette", 7), sold());
+        row.sideA.get(0).prices.putAll(Map.of(MediaKind.CASSETTE, 5, MediaKind.VINYL, 6, MediaKind.CD, 9));
+        row.sideA.get(2).prices.put(MediaKind.VINYL, 7);
+        assertEquals(Map.of("oneCassette", 5, "oneVinyl", 6, "threeVinyl", 7), sold());
     }
 
     @Test

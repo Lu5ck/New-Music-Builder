@@ -9,8 +9,8 @@ public final class Track {
     public String title = "";
     /** HH:MM:SS, or empty when unknown. */
     public String duration = "";
-    /** Shop price in singles mode, or null when the song is not sold. */
-    public Integer price;
+    /** Shop prices in singles mode. The song is not sold on media without a price. */
+    public final Map<MediaKind, Integer> prices = new EnumMap<>(MediaKind.class);
     /** Pictures of the song's own items in singles mode. */
     public final Map<MediaKind, Appearance> appearances = new EnumMap<>(MediaKind.class);
 

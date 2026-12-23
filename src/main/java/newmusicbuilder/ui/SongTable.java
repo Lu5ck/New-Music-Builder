@@ -12,7 +12,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import javax.swing.AbstractAction;
 import javax.swing.DefaultCellEditor;
@@ -30,6 +35,7 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableColumnModel;
 import newmusicbuilder.assets.Assets;
 import newmusicbuilder.audio.AudioFiles;
+import newmusicbuilder.model.MediaKind;
 import newmusicbuilder.model.Track;
 
 /** The songs of one side, or all songs of a singles row. */
@@ -44,17 +50,30 @@ final class SongTable extends JPanel {
         void songsAdded(List<Track> tracks, Runnable updated);
 
         List<File> chooseSongs();
+
+        /** Whether the songs are exported on this medium. */
+        boolean isEnabled(MediaKind media);
     }
 
     private enum Column {
-        NUMBER("#", 34), TITLE("Title", 230), LENGTH("Length", 74), FILE("File", 170), PRICE("Price", 70);
+        NUMBER("#", 34), TITLE("Title", 230), LENGTH("Length", 74), FILE("File", 170),
+        CASSETTE_PRICE(MediaKind.CASSETTE), VINYL_PRICE(MediaKind.VINYL), CD_PRICE(MediaKind.CD);
 
         final String label;
         final int width;
+        /** The medium that a price is for, or null in other columns. */
+        final MediaKind media;
 
         Column(String label, int width) {
             this.label = label;
             this.width = width;
+            this.media = null;
+        }
+
+        Column(MediaKind media) {
+            this.label = media.label + " price";
+            this.width = 95;
+            this.media = media;
         }
     }
 
@@ -73,7 +92,7 @@ final class SongTable extends JPanel {
         super(new BorderLayout(0, 4));
         this.title = title;
         this.owner = owner;
-        this.columns = Arrays.stream(Column.values()).filter(c -> withPrices || c != Column.PRICE).toList();
+        this.columns = Arrays.stream(Column.values()).filter(c -> withPrices || c.media == null).toList();
         model.fireTableStructureChanged();
 
         JPanel buttons = Ui.row(heading,
@@ -89,7 +108,7 @@ final class SongTable extends JPanel {
             }));
         }
         if (withPrices) {
-            Ui.append(buttons, Ui.button("Set price...", "Set the shop price of the selected songs", e -> setPrices()));
+            Ui.append(buttons, Ui.button("Set prices...", "Set the shop prices of the selected songs", e -> setPrices()));
         }
         add(buttons, BorderLayout.NORTH);
 
@@ -112,7 +131,7 @@ final class SongTable extends JPanel {
                 columnModel.getColumn(i).setMinWidth(column.width);
                 columnModel.getColumn(i).setMaxWidth(column.width + 20);
             }
-            if (column == Column.PRICE) {
+            if (column.media != null) {
                 columnModel.getColumn(i).setCellEditor(new DefaultCellEditor(Ui.priceField()));
             }
         }
@@ -241,7 +260,8 @@ final class SongTable extends JPanel {
             case TITLE -> Comparator.comparing(track -> track.title, FileDrop.NATURAL_ORDER);
             case LENGTH -> Comparator.comparingInt(AudioFiles::seconds);
             case FILE -> Comparator.comparing(track -> track.sourcePath, FileDrop.NATURAL_ORDER);
-            case PRICE -> Comparator.comparingInt(track -> track.price == null ? 0 : track.price);
+            case CASSETTE_PRICE, VINYL_PRICE, CD_PRICE -> Comparator.comparing(
+                    track -> track.prices.get(column.media), Comparator.nullsFirst(Comparator.naturalOrder()));
         };
         if (order == null || tracks.isEmpty()) {
             return;
@@ -260,14 +280,31 @@ final class SongTable extends JPanel {
             JOptionPane.showMessageDialog(this, "Select the songs first. Ctrl+A selects all of them.");
             return;
         }
-        JTextField field = Ui.priceField();
-        field.setText(Ui.formatPrice(selected.get(0).price));
-        Object[] content = {"Price for " + selected.size() + " song(s). Leave it empty for songs that are not sold.", field};
-        int answer = JOptionPane.showConfirmDialog(this, content, "Set price", JOptionPane.OK_CANCEL_OPTION,
+        Ui.Form form = new Ui.Form();
+        Map<MediaKind, JTextField> fields = new EnumMap<>(MediaKind.class);
+        Set<MediaKind> edited = EnumSet.noneOf(MediaKind.class);
+        for (MediaKind media : MediaKind.values()) {
+            JTextField field = Ui.priceField();
+            Integer first = selected.get(0).prices.get(media);
+            if (selected.stream().allMatch(track -> Objects.equals(track.prices.get(media), first))) {
+                field.setText(Ui.formatPrice(first));
+            } else {
+                field.putClientProperty("JTextField.placeholderText", "different prices");
+            }
+            Ui.onChange(field, text -> edited.add(media));
+            field.setEnabled(owner.isEnabled(media));
+            fields.put(media, field);
+            form.add(media.label, field);
+        }
+        Object[] content = {"Prices for " + selected.size() + " song(s). 0 means that it is not sold.", form};
+        int answer = JOptionPane.showConfirmDialog(this, content, "Set prices", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE);
         if (answer == JOptionPane.OK_OPTION) {
-            Integer price = Ui.parsePrice(field.getText());
-            selected.forEach(track -> track.price = price);
+            // Different prices stay as they are unless a new one was entered.
+            for (MediaKind media : edited) {
+                Integer price = Ui.parsePrice(fields.get(media).getText());
+                selected.forEach(track -> track.prices.put(media, price));
+            }
             changed(selected);
         }
     }
@@ -298,20 +335,23 @@ final class SongTable extends JPanel {
                 case TITLE -> track.title;
                 case LENGTH -> track.duration;
                 case FILE -> new File(track.sourcePath).getName();
-                case PRICE -> Ui.formatPrice(track.price);
+                case CASSETTE_PRICE, VINYL_PRICE, CD_PRICE ->
+                        Ui.formatPrice(track.prices.get(columns.get(column).media));
             };
         }
 
         @Override
         public boolean isCellEditable(int row, int column) {
-            return columns.get(column) == Column.TITLE || columns.get(column) == Column.PRICE;
+            MediaKind media = columns.get(column).media;
+            return columns.get(column) == Column.TITLE || (media != null && owner.isEnabled(media));
         }
 
         @Override
         public void setValueAt(Object value, int row, int column) {
             Track track = tracks.get(row);
-            if (columns.get(column) == Column.PRICE) {
-                track.price = Ui.parsePrice(value.toString());
+            MediaKind media = columns.get(column).media;
+            if (media != null) {
+                track.prices.put(media, Ui.parsePrice(value.toString()));
             } else {
                 track.title = value.toString().strip();
             }
@@ -337,8 +377,14 @@ final class SongTable extends JPanel {
             if (!selected) {
                 setForeground(missing ? new Color(0xE06C60) : UIManager.getColor("Table.foreground"));
             }
-            if (kind == Column.PRICE && value.toString().isEmpty()) {
-                setText("not sold");
+            boolean exported = kind.media == null || owner.isEnabled(kind.media);
+            if (!exported) {
+                setToolTipText(kind.media.label + " is turned off for these songs");
+            }
+            if (!exported || (kind.media != null && value.toString().isEmpty())) {
+                if (value.toString().isEmpty()) {
+                    setText("not sold");
+                }
                 if (!selected) {
                     setForeground(UIManager.getColor("Label.disabledForeground"));
                 }

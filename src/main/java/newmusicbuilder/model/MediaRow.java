@@ -22,8 +22,8 @@ public final class MediaRow {
     public final List<Track> sideB = new ArrayList<>();
     public final Map<AppearanceKind, Appearance> appearances = new EnumMap<>(AppearanceKind.class);
 
-    /** Shop price of the album on each medium, or null when it is not sold. */
-    public Integer price;
+    /** Shop prices of the album. It is not sold on media without a price. */
+    public final Map<MediaKind, Integer> prices = new EnumMap<>(MediaKind.class);
 
     public MediaRow(int id) {
         this.id = id;

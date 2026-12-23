@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import newmusicbuilder.export.Names;
 import newmusicbuilder.model.Appearance;
@@ -156,7 +157,7 @@ public final class ProjectJson {
         json.addProperty("media_name", row.name);
         json.addProperty("row_mode", row.singles ? "singles" : "mixtape");
         json.addProperty("cover_path", row.coverPath);
-        addPrice(json, "price", row.price);
+        addPrices(json, row.prices);
 
         JsonObject enabled = new JsonObject();
         JsonObject modes = new JsonObject();
@@ -182,7 +183,7 @@ public final class ProjectJson {
             json.addProperty("source_path", track.sourcePath);
             json.addProperty("display_label", track.title);
             json.addProperty("duration", track.duration);
-            addPrice(json, "price", track.price);
+            addPrices(json, track.prices);
             JsonObject appearances = new JsonObject();
             track.appearances.forEach(
                     (kind, appearance) -> appearances.add(kind.id, appearanceToJson(kind.id, appearance)));
@@ -205,9 +206,15 @@ public final class ProjectJson {
         return json;
     }
 
-    private static void addPrice(JsonObject json, String name, Integer price) {
-        if (price != null) {
-            json.addProperty(name, price);
+    private static void addPrices(JsonObject json, Map<MediaKind, Integer> prices) {
+        JsonObject object = new JsonObject();
+        prices.forEach((kind, price) -> {
+            if (price != null) {
+                object.addProperty(kind.id, price);
+            }
+        });
+        if (object.size() > 0) {
+            json.add("prices", object);
         }
     }
 
@@ -279,7 +286,7 @@ public final class ProjectJson {
         }
         forEachObject(json.get("tracks_a"), entry -> row.sideA.add(trackFromJson(entry)));
         forEachObject(json.get("tracks_b"), entry -> row.sideB.add(trackFromJson(entry)));
-        row.price = albumPrice(json, row);
+        readPrices(json, row.prices, olderAlbumPrice(json, row));
         return row;
     }
 
@@ -288,7 +295,7 @@ public final class ProjectJson {
         track.sourcePath = string(json, "source_path", "");
         track.title = string(json, "display_label", "");
         track.duration = string(json, "duration", "");
-        track.price = price(json, "price");
+        readPrices(json, track.prices, price(json, "price"));
         JsonObject appearances = object(json, "legacy_appearances");
         for (MediaKind kind : MediaKind.values()) {
             readAppearance(object(appearances, kind.id), track.appearances.get(kind));
@@ -370,8 +377,19 @@ public final class ProjectJson {
         return value >= 1 && value <= Integer.MAX_VALUE ? (int) value : fallback;
     }
 
-    /** Older files have one price for each side, and one for items with both sides. */
-    private static Integer albumPrice(JsonObject json, MediaRow row) {
+    /** @param older the price for all media in files that do not have one for each */
+    private static void readPrices(JsonObject json, Map<MediaKind, Integer> prices, Integer older) {
+        JsonObject object = object(json, "prices");
+        for (MediaKind kind : MediaKind.values()) {
+            Integer price = json.has("prices") ? price(object, kind.id) : older;
+            if (price != null) {
+                prices.put(kind, price);
+            }
+        }
+    }
+
+    /** Older files have one price for the album, or one for each side and one for items with both sides. */
+    private static Integer olderAlbumPrice(JsonObject json, MediaRow row) {
         if (json.has("price")) {
             return price(json, "price");
         }
