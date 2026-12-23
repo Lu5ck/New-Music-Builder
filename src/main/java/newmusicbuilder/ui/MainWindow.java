@@ -590,10 +590,10 @@ public final class MainWindow extends JFrame {
                 .collect(Collectors.joining("\n")), Math.min(missing.size(), MAX_LISTED_FILES) + 1, 64);
         list.setEditable(false);
         list.setCaretPosition(0);
-        String text = "The files of these songs are missing (" + missing.size() + "). They will not be in the mod.";
+        String text = "The files of these songs are missing (" + missing.size() + "), and there is no known copy from the "
+                + "last export.\nThey will not be in the mod.";
         if (replaces) {
-            text += "\nThis folder will be replaced. If it has converted copies of these songs, they will be deleted:\n"
-                    + next.targetFolder();
+            text += "\nThis folder will be replaced with everything in it:\n" + next.targetFolder();
         }
         Object[] options = {"Export without them", "Cancel"};
         return JOptionPane.showOptionDialog(this, new Object[] {text, new JScrollPane(list)}, "Songs are missing",
@@ -606,6 +606,8 @@ public final class MainWindow extends JFrame {
             Exporter.Result done = running.run();
             result = "Exported " + done.songs() + " songs and " + done.soldItems() + " shop items to " + done.folder()
                     + " (" + Exporter.formatSize(done.bytes()) + ")"
+                    + (done.keptSongs() == 0 ? "" : ". " + done.keptSongs()
+                            + " of the songs were kept from the last export, because their files are missing")
                     + (done.failedSongs() == 0 ? "" : ". " + done.failedSongs() + " songs are missing, see above.");
         } catch (CancellationException e) {
             result = "Export cancelled. Nothing was changed.";

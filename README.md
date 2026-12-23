@@ -40,7 +40,11 @@ ffmpeg is included, but only for the system the file was built for.
 3. Choose a cover, and pictures for the items.
 4. Enter prices for what should be sold.
 5. **Export mod**. The pack is written to the Workshop folder. An older export with the same name is replaced
-   with everything in it. If the files of some songs are missing, the program lists them and asks first.
+   with everything in it.
+
+A song whose file is missing is kept from the last export of the same pack, with the audio settings it had then. This
+works for packs with the same mod name, mod ID and Workshop folder that were exported with this version of the program.
+If there is no such copy, the program lists the songs and asks before it exports without them.
 
 ### Projects
 

@@ -11,9 +11,13 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -184,6 +188,59 @@ class ExporterTest {
         assertEquals(1, result.failedSongs());
         assertEquals(1, reported.size());
         reported.clear();
+    }
+
+    @Test
+    void keepsSongsWhoseFilesAreGoneAfterAnExport() throws IOException {
+        Track converted = row.sideA.get(0);
+        Track copied = row.sideB.get(0);
+        // An .ogg file, which is copied as it is.
+        Path ogg = temp.resolve("copied.ogg");
+        new Ffmpeg().convert(Path.of(converted.sourcePath), ogg, 32000, 3, 2, percent -> {});
+        copied.sourcePath = ogg.toString();
+        Path folder = exporter().run().folder();
+        Map<String, byte[]> before = songs(folder);
+        assertEquals(2, before.size());
+
+        Files.delete(ogg);
+        Path song = Path.of(converted.sourcePath);
+        byte[] songBytes = Files.readAllBytes(song);
+        FileTime songTime = Files.getLastModifiedTime(song);
+        Files.delete(song);
+        // Again and again, with other settings and names.
+        project.sampleRate = 48000;
+        for (String title : List.of("Song", "Other")) {
+            converted.title = title;
+            assertEquals(List.of(), exporter().missingSongs());
+            Exporter.Result result = exporter().run();
+            assertEquals(2, result.songs());
+            assertEquals(2, result.keptSongs());
+            Map<String, byte[]> after = songs(folder);
+            assertEquals(2, after.size());
+            assertTrue(after.values().stream().allMatch(
+                    bytes -> before.values().stream().anyMatch(old -> Arrays.equals(old, bytes))));
+        }
+
+        // The file is back, so the new settings are used.
+        Files.write(song, songBytes);
+        Files.setLastModifiedTime(song, songTime);
+        assertEquals(1, exporter().run().keptSongs());
+        assertEquals(1, songs(folder).values().stream()
+                .filter(bytes -> before.values().stream().anyMatch(old -> Arrays.equals(old, bytes))).count());
+
+        // Nothing is left to keep when the pack is gone.
+        project.modName = "Another Pack";
+        assertEquals(List.of(copied), exporter().missingSongs());
+    }
+
+    private static Map<String, byte[]> songs(Path folder) throws IOException {
+        Map<String, byte[]> songs = new TreeMap<>();
+        for (String file : files(folder)) {
+            if (file.endsWith(".ogg")) {
+                songs.put(file, Files.readAllBytes(folder.resolve(file)));
+            }
+        }
+        return songs;
     }
 
     @Test

@@ -51,14 +51,19 @@ public final class Exporter {
         void progress(int percent);
     }
 
-    /** @param failedSongs songs that are missing in the pack because they could not be converted */
-    public record Result(Path folder, int songs, int failedSongs, int soldItems, long bytes) {}
+    /**
+     * @param songs songs in the pack
+     * @param keptSongs how many of them are copies from the last export, because their files are gone
+     * @param failedSongs songs that are missing in the pack because they could not be converted
+     */
+    public record Result(Path folder, int songs, int keptSongs, int failedSongs, int soldItems, long bytes) {}
 
     private final Project project;
     private final ExportPlan plan;
     private final PictureCatalog catalog;
     private final Listener listener;
     private final Ffmpeg ffmpeg = new Ffmpeg();
+    private final AtomicInteger kept = new AtomicInteger();
     private volatile boolean cancelled;
 
     public Exporter(Project project, PictureCatalog catalog, Listener listener) {
@@ -99,12 +104,25 @@ public final class Exporter {
     }
 
     /**
-     * The songs that would be left out because their files are gone. Replacing an older export
-     * deletes their converted copies as well, so ask before running the export.
+     * The songs that would be left out: their files are gone, and the last export has no copy that is
+     * known to be theirs. Ask before running the export, because it replaces the old pack.
      */
     public List<Track> missingSongs() {
+        PreviousAudio previous = previousAudio();
         return plan.albums.stream().flatMap(album -> album.songs().stream()).map(Song::track)
-                .filter(track -> !Assets.isFile(track.sourcePath)).toList();
+                .filter(track -> !Assets.isFile(track.sourcePath) && findCopy(track, previous) == null).toList();
+    }
+
+    private PreviousAudio previousAudio() {
+        return new PreviousAudio(AppDirs.state(), new PackWriter(plan, catalog, targetFolder()).soundFolder());
+    }
+
+    private static PreviousAudio.Kept findCopy(Track track, PreviousAudio previous) {
+        try {
+            return track.sourcePath.isBlank() ? null : previous.findByPath(Path.of(track.sourcePath));
+        } catch (InvalidPathException e) {
+            return null;
+        }
     }
 
     private static boolean isFolder(String path) {
@@ -141,16 +159,15 @@ public final class Exporter {
             listener.message(textures + " textures, " + plan.soldItems().size() + " shop items");
             checkCancelled();
 
-            Path sounds = writer.soundFolder();
-            PreviousAudio previous =
-                    new PreviousAudio(AppDirs.state(), target.resolve(staging.relativize(sounds).toString()));
-            int failed = exportSongs(sounds, previous);
+            PreviousAudio previous = previousAudio();
+            int failed = exportSongs(writer.soundFolder(), previous);
             checkCancelled();
 
             listener.message("Moving the pack to " + target);
             replace(staging, target);
             previous.save();
-            return new Result(target, plan.songCount() - failed, failed, plan.soldItems().size(), size(target));
+            return new Result(
+                    target, plan.songCount() - failed, kept.get(), failed, plan.soldItems().size(), size(target));
         } finally {
             tryDelete(staging);
         }
@@ -235,7 +252,17 @@ public final class Exporter {
         Path source = Path.of(sourcePath);
         Path target = folder.resolve(song.file());
         if (sourcePath.isBlank() || !Files.isRegularFile(source)) {
-            throw new FileNotFoundException("the file is missing: " + sourcePath);
+            PreviousAudio.Kept copy = findCopy(song.track(), previous);
+            if (copy == null) {
+                throw new FileNotFoundException("the file is missing: " + sourcePath);
+            }
+            Files.createDirectories(target.getParent());
+            Files.copy(copy.file(), target);
+            // With the old description, the song is converted again if its file comes back with other settings.
+            previous.add(copy.description(), song.file(), Files.size(target));
+            kept.incrementAndGet();
+            listener.message("Kept \"" + song.title() + "\" from the last export, because its file is missing: " + sourcePath);
+            return;
         }
         if (!AudioFiles.isSupported(sourcePath)) {
             throw new IOException("this audio format is not supported");
@@ -243,6 +270,7 @@ public final class Exporter {
         Files.createDirectories(target.getParent());
         if (AudioFiles.isOgg(sourcePath) && !project.reencodeOgg) {
             Files.copy(source, target);
+            previous.add(PreviousAudio.describe(source, PreviousAudio.COPIED), song.file(), Files.size(target));
             listener.message("Copied \"" + song.title() + "\"");
             return;
         }
