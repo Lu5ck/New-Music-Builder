@@ -30,8 +30,7 @@ class ProjectJsonTest {
         project.shopModId = "OtherShop";
         project.sampleRate = 48000;
         MediaRow row = project.rows.get(0);
-        row.priceA = 1;
-        row.priceFull = 3;
+        row.price = 3;
         row.split.put(MediaKind.CD, true);
         Track track = new Track();
         track.sourcePath = "a.mp3";
@@ -44,9 +43,7 @@ class ProjectJsonTest {
         Project loaded = ProjectJson.load(file);
         assertEquals(ProjectJson.toJson(project), ProjectJson.toJson(loaded));
         MediaRow loadedRow = loaded.rows.get(0);
-        assertEquals(1, loadedRow.priceA);
-        assertNull(loadedRow.priceB);
-        assertEquals(3, loadedRow.priceFull);
+        assertEquals(3, loadedRow.price);
         assertEquals(75, loadedRow.sideA.get(0).price);
         assertTrue(loadedRow.split.get(MediaKind.CD));
         assertEquals("OtherShop", loaded.shopModId);
@@ -74,7 +71,7 @@ class ProjectJsonTest {
         assertEquals(List.of("One"), row.sideA.stream().map(track -> track.title).toList());
         assertEquals(List.of("Two"), row.sideB.stream().map(track -> track.title).toList());
         assertEquals("cassette:7", row.appearances.get(AppearanceKind.CASSETTE).key);
-        assertNull(row.priceA);
+        assertNull(row.price);
         assertNull(row.sideA.get(0).price);
 
         // Unsaved work of the Python version is in a file with the project one level deeper.
@@ -82,6 +79,26 @@ class ProjectJsonTest {
         ProjectJson.Opened session = ProjectJson.open(file);
         assertTrue(session.foreign());
         assertEquals(ProjectJson.toJson(project), ProjectJson.toJson(session.project()));
+    }
+
+    @Test
+    void readsThePricesOfOlderFiles() throws IOException {
+        String prices = "\"price_a\": 10, \"price_b\": 20, \"price_full\": 25";
+        String a = ", \"tracks_a\": [{\"source_path\": \"one.wav\"}]";
+        String b = ", \"tracks_b\": [{\"source_path\": \"two.wav\"}]";
+        assertEquals(25, priceOf(prices + a + b));
+        assertEquals(10, priceOf(prices + a));
+        assertEquals(20, priceOf(prices + b));
+        assertEquals(10, priceOf("\"price_a\": 10, \"price_b\": 20" + a + b));
+        assertEquals(20, priceOf("\"price_b\": 20" + a + b));
+        assertNull(priceOf("\"price_full\": 25" + a));
+        assertEquals(5, priceOf("\"price\": 5, " + prices + a + b));
+    }
+
+    private Integer priceOf(String row) throws IOException {
+        Path file = temp.resolve("prices.json");
+        Files.writeString(file, "{\"mod_name\": \"Old\", \"media_rows\": [{" + row + "}]}");
+        return ProjectJson.load(file).rows.get(0).price;
     }
 
     @Test

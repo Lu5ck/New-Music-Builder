@@ -67,14 +67,11 @@ files that are missing.
 The prices are written to `common/media/lua/shared/ShopXItems/Shop_Music_<mod ID>.lua`, in the format of `KWRR_Shop` for
 Shops Expanded. The items appear in its tabs for cassettes, vinyl and CDs.
 
-| Item | Price that is used |
-| --- | --- |
-| Single song | The price of the song in the table |
-| Album split into an A and a B item | "A side" and "B side" |
-| Album with both sides in one item | "Both sides" |
-| Album with songs on one side only | The price of that side |
+A single song has its price in the table. An album has one price, which is used for its cassette, its vinyl record and its
+CD. Items without a price are not sold. Without any price, there is no shop file.
 
-Items without a price are not sold. Without any price, there is no shop file.
+With "split A/B", the A side and the B side have an item each, because that is how the New Music mod flips a disc or tape.
+The shop sells it once, with the A side up.
 
 A pack with prices requires the shop mod. It also has to load after it, because the shop starts with an empty list. The
 export takes care of both with `require` and `loadModAfter` in `mod.info`. If your shop has another mod ID than

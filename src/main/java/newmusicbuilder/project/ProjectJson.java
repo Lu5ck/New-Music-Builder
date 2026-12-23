@@ -156,9 +156,7 @@ public final class ProjectJson {
         json.addProperty("media_name", row.name);
         json.addProperty("row_mode", row.singles ? "singles" : "mixtape");
         json.addProperty("cover_path", row.coverPath);
-        addPrice(json, "price_a", row.priceA);
-        addPrice(json, "price_b", row.priceB);
-        addPrice(json, "price_full", row.priceFull);
+        addPrice(json, "price", row.price);
 
         JsonObject enabled = new JsonObject();
         JsonObject modes = new JsonObject();
@@ -265,9 +263,6 @@ public final class ProjectJson {
         String mode = string(json, "row_mode", "");
         row.singles = mode.equals("singles") || (oldSinglesProject && !mode.equals("mixtape"));
         row.coverPath = string(json, "cover_path", "");
-        row.priceA = price(json, "price_a");
-        row.priceB = price(json, "price_b");
-        row.priceFull = price(json, "price_full");
 
         JsonObject enabled = object(json, "enabled_media");
         JsonObject modes = object(json, "media_modes");
@@ -284,6 +279,7 @@ public final class ProjectJson {
         }
         forEachObject(json.get("tracks_a"), entry -> row.sideA.add(trackFromJson(entry)));
         forEachObject(json.get("tracks_b"), entry -> row.sideB.add(trackFromJson(entry)));
+        row.price = albumPrice(json, row);
         return row;
     }
 
@@ -372,6 +368,23 @@ public final class ProjectJson {
     private static int integer(JsonObject json, String name, int fallback) {
         double value = number(json, name, fallback);
         return value >= 1 && value <= Integer.MAX_VALUE ? (int) value : fallback;
+    }
+
+    /** Older files have one price for each side, and one for items with both sides. */
+    private static Integer albumPrice(JsonObject json, MediaRow row) {
+        if (json.has("price")) {
+            return price(json, "price");
+        }
+        Integer a = price(json, "price_a");
+        Integer b = price(json, "price_b");
+        if (row.sideB.isEmpty()) {
+            return a;
+        }
+        if (row.sideA.isEmpty()) {
+            return b;
+        }
+        Integer full = price(json, "price_full");
+        return full != null ? full : a != null ? a : b;
     }
 
     private static Integer price(JsonObject json, String name) {

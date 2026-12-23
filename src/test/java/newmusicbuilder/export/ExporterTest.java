@@ -123,7 +123,7 @@ class ExporterTest {
 
     @Test
     void writesOneModInfoAndAllMediaToCommon() throws IOException {
-        row.priceA = 100;
+        row.price = 100;
         makeTextures();
         assertEquals(List.of(), exporter().problems());
         Exporter.Result result = exporter().run();
@@ -161,7 +161,7 @@ class ExporterTest {
 
     @Test
     void requiresEveryModOnce() throws IOException {
-        row.priceA = 100;
+        row.price = 100;
         project.parentModId = "\\NewMusic, KWRR_Shop,";
         project.shopModId = " \\KWRR_Shop";
         Path info = exporter().run().folder().resolve("Contents/mods/MyPack/42/mod.info");

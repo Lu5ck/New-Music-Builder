@@ -91,7 +91,7 @@ public final class ExportPlan {
             return media;
         }
 
-        /** The items of a medium: one for the whole album, or one per side. */
+        /** The items of a medium: one for the whole album, or one per side to flip between. */
         List<Item> items(MediaKind media) {
             String prefix = id + media.label;
             if (isSingle()) {
@@ -99,13 +99,13 @@ public final class ExportPlan {
                         prefix, title + " (" + media.label + ")", media, null, songs().get(0).track().price));
             }
             if (!row.exportsSplit(media)) {
-                Integer price = row.priceFor(sides.size() == 2 ? null : sides.get(0).side());
-                return List.of(new Item(prefix, title + " (" + media.label + ")", media, null, price));
+                return List.of(new Item(prefix, title + " (" + media.label + ")", media, null, row.price));
             }
             List<Item> items = new ArrayList<>();
             for (Side side : Side.values()) {
+                // Whoever buys the A side has the B side, too.
                 items.add(new Item(prefix + side, title + " (" + media.label + " " + side + "-side)", media, side,
-                        row.priceFor(side)));
+                        side == Side.A ? row.price : null));
             }
             return items;
         }

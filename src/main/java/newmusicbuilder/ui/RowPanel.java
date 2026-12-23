@@ -5,12 +5,9 @@ import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.io.File;
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BiConsumer;
-import java.util.stream.Collectors;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
@@ -39,11 +36,8 @@ final class RowPanel extends JPanel implements SongTable.Owner {
     private final JCheckBox automaticTextures;
     private final Map<MediaKind, JCheckBox> enabled = new EnumMap<>(MediaKind.class);
     private final Map<MediaKind, JCheckBox> split = new EnumMap<>(MediaKind.class);
-    private final PriceInput priceA = new PriceInput("A side", (row, price) -> row.priceA = price);
-    private final PriceInput priceB = new PriceInput("B side", (row, price) -> row.priceB = price);
-    private final PriceInput priceFull = new PriceInput("Both sides", (row, price) -> row.priceFull = price);
-    private final JPanel prices = Ui.row(priceA, priceB, priceFull);
-    private final JLabel singlesPriceHint = new JLabel("Set the price of each song in the table below.");
+    private final JTextField price = Ui.priceField();
+    private final JLabel priceHint = new JLabel();
     private final CardLayout songCards = new CardLayout();
     private final JPanel songs = new JPanel(songCards);
     private final SongTable sideA;
@@ -65,7 +59,7 @@ final class RowPanel extends JPanel implements SongTable.Owner {
         ButtonGroup modes = new ButtonGroup();
         modes.add(mixtape);
         modes.add(singles);
-        mixtape.setToolTipText("One item that plays all songs, or one item per side");
+        mixtape.setToolTipText("One item that plays all songs. It can have an A and a B side");
         singles.setToolTipText("Every song is an item of its own");
         mixtape.addActionListener(event -> changeMode(false));
         singles.addActionListener(event -> changeMode(true));
@@ -97,7 +91,7 @@ final class RowPanel extends JPanel implements SongTable.Owner {
                 window.makeMissingTextures(row);
             }));
             JCheckBox splitBox = Ui.checkBox("split A/B",
-                    "One item for each side, instead of one that plays both", on -> edit(() -> {
+                    "Has to be flipped to hear the B side, instead of playing all songs in a row", on -> edit(() -> {
                         row.split.put(kind, on);
                         updateState();
                     }));
@@ -108,9 +102,11 @@ final class RowPanel extends JPanel implements SongTable.Owner {
             Ui.append(media, group);
         }
 
-        JPanel priceRow = new JPanel(new BorderLayout());
-        priceRow.add(prices, BorderLayout.WEST);
-        priceRow.add(singlesPriceHint, BorderLayout.CENTER);
+        price.setToolTipText("Leave it empty to not sell the album");
+        Ui.onChange(price, text -> edit(() -> row.price = Ui.parsePrice(text)));
+        JPanel priceRow = new JPanel(new BorderLayout(8, 0));
+        priceRow.add(price, BorderLayout.WEST);
+        priceRow.add(priceHint, BorderLayout.CENTER);
 
         Ui.Form form = new Ui.Form();
         form.add("Name", name);
@@ -152,9 +148,7 @@ final class RowPanel extends JPanel implements SongTable.Owner {
             enabled.get(kind).setSelected(row.isEnabled(kind));
             split.get(kind).setSelected(row.split.get(kind));
         }
-        priceA.field.setText(Ui.formatPrice(row.priceA));
-        priceB.field.setText(Ui.formatPrice(row.priceB));
-        priceFull.field.setText(Ui.formatPrice(row.priceFull));
+        price.setText(Ui.formatPrice(row.price));
         sideA.show(row.sideA);
         sideB.show(row.sideB);
         singleSongs.show(row.sideA);
@@ -193,23 +187,16 @@ final class RowPanel extends JPanel implements SongTable.Owner {
         coverPreview.setIcon(hasCover ? window.thumbnails().get(row.coverPath, this::updateState) : null);
         makeTextures.setEnabled(hasCover);
         cover.putClientProperty("JComponent.outline", row.coverPath.isEmpty() || hasCover ? null : "error");
-        prices.setVisible(!row.singles);
-        singlesPriceHint.setVisible(row.singles);
+        price.setVisible(!row.singles);
+        priceHint.setText(row.singles
+                ? "Set the price of each song in the table below."
+                : "for the whole album, on each medium");
 
-        List<MediaKind> onSides = new ArrayList<>();
-        List<MediaKind> onFull = new ArrayList<>();
-        boolean noSongs = row.sideA.isEmpty() && row.sideB.isEmpty();
-        boolean oneSide = !noSongs && (row.sideA.isEmpty() || row.sideB.isEmpty());
+        boolean oneSide = row.sideA.isEmpty() != row.sideB.isEmpty();
         for (MediaKind kind : MediaKind.values()) {
             split.get(kind).setVisible(!row.singles);
             split.get(kind).setEnabled(row.isEnabled(kind) && !oneSide);
-            if (row.isEnabled(kind)) {
-                (oneSide || row.split.get(kind) ? onSides : onFull).add(kind);
-            }
         }
-        priceA.showMedia(noSongs || !row.sideA.isEmpty() ? onSides : List.of());
-        priceB.showMedia(noSongs || !row.sideB.isEmpty() ? onSides : List.of());
-        priceFull.showMedia(onFull);
     }
 
     private void changeMode(boolean toSingles) {
@@ -279,29 +266,5 @@ final class RowPanel extends JPanel implements SongTable.Owner {
     @Override
     public List<File> chooseSongs() {
         return window.dialogs().songs();
-    }
-
-    /** A price field that says which items it is for. */
-    private final class PriceInput extends JPanel {
-        final JTextField field = Ui.priceField();
-        private final String title;
-        private final JLabel label = new JLabel();
-
-        PriceInput(String title, BiConsumer<MediaRow, Integer> setter) {
-            super(new BorderLayout(6, 0));
-            this.title = title;
-            setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 14));
-            add(label, BorderLayout.WEST);
-            add(field, BorderLayout.CENTER);
-            Ui.onChange(field, text -> edit(() -> setter.accept(row, Ui.parsePrice(text))));
-        }
-
-        void showMedia(List<MediaKind> media) {
-            String names = media.stream().map(kind -> kind.label).collect(Collectors.joining(", "));
-            label.setText(title + (names.isEmpty() ? "" : " (" + names + ")"));
-            label.setEnabled(!media.isEmpty());
-            field.setEnabled(!media.isEmpty());
-            field.setToolTipText(media.isEmpty() ? "No item of this row plays this" : "Leave it empty to not sell it");
-        }
     }
 }
