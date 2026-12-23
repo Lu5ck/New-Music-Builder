@@ -5,8 +5,10 @@ import com.google.gson.GsonBuilder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import newmusicbuilder.assets.Assets;
 import newmusicbuilder.assets.Picture;
 import newmusicbuilder.assets.PictureCatalog;
@@ -90,14 +92,28 @@ final class PackWriter {
                 .line("icon=icon.png")
                 .line("description=Generated with New Music Builder")
                 .line("author=" + project.author.strip());
-        if (!project.parentModId.isBlank()) {
-            text.line("require=" + project.parentModId.strip());
+        Set<String> required = modIds(project.parentModId);
+        Set<String> shop = hasShopItems ? modIds(project.shopModId) : Set.of();
+        required.addAll(shop);
+        if (!required.isEmpty()) {
+            text.line("require=" + String.join(",", required));
         }
-        if (hasShopItems && !project.shopModId.isBlank()) {
+        if (!shop.isEmpty()) {
             // The shop mod clears the list of items when it loads.
-            text.line("loadModAfter=\\" + project.shopModId.strip().replaceFirst("^\\\\", ""));
+            text.line("loadModAfter=\\" + String.join(",\\", shop));
         }
         return text.toString();
+    }
+
+    /** Splits a list like the game does, which ignores backslashes but not spaces. */
+    private static Set<String> modIds(String list) {
+        Set<String> ids = new LinkedHashSet<>();
+        for (String id : list.replace("\\", "").split(",")) {
+            if (!id.isBlank()) {
+                ids.add(id.strip());
+            }
+        }
+        return ids;
     }
 
     /** The first cassette of the pack. */

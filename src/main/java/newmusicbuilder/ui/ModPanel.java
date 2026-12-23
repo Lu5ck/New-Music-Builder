@@ -53,7 +53,7 @@ final class ModPanel extends JPanel {
         posterTimer.setRepeats(false);
 
         parentModId.setToolTipText("The mod that plays the music. The pack requires it.");
-        shopModId.setToolTipText("The pack loads after this mod, because its shop starts with an empty list of items.");
+        shopModId.setToolTipText("Packs with prices require this mod, and load after it.");
         sampleRate.addActionListener(event -> edit(project -> project.sampleRate = (Integer) sampleRate.getSelectedItem()));
         compression.addActionListener(
                 event -> edit(project -> project.compression = (Compression) compression.getSelectedItem()));

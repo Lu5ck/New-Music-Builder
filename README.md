@@ -76,8 +76,9 @@ Shops Expanded. The items appear in its tabs for cassettes, vinyl and CDs.
 
 Items without a price are not sold. Without any price, there is no shop file.
 
-The shop mod starts with an empty list, so the pack has to load after it. The export takes care of that with
-`loadModAfter` in `mod.info`. If your shop has another mod ID than `KWRR_Shop`, change it in the **Mod** tab.
+A pack with prices requires the shop mod. It also has to load after it, because the shop starts with an empty list. The
+export takes care of both with `require` and `loadModAfter` in `mod.info`. If your shop has another mod ID than
+`KWRR_Shop`, change it in the **Mod** tab. Without an ID there, the pack does not require a shop.
 
 ### What is exported
 

@@ -144,7 +144,8 @@ class ExporterTest {
         assertTrue(shop.contains(
                 "Shop.Items[\"MyPack.AlbumCassetteA\"] = {\n\ttab = Tab.SongsCassette, price = 100,\n}\n"), shop);
         assertFalse(shop.contains("AlbumCassetteB"), shop);
-        assertTrue(Files.readString(mod.resolve("42/mod.info")).contains("loadModAfter=\\KWRR_Shop\n"));
+        assertTrue(Files.readString(mod.resolve("42/mod.info"))
+                .endsWith("\nrequire=NewMusic,KWRR_Shop\nloadModAfter=\\KWRR_Shop\n"));
 
         List<String> songs = files.stream().filter(file -> file.endsWith(".ogg")).toList();
         assertEquals(2, songs.size());
@@ -155,7 +156,21 @@ class ExporterTest {
     void writesNoShopFileWhenNothingIsSold() throws IOException {
         Path mod = exporter().run().folder().resolve("Contents/mods/MyPack");
         assertTrue(files(mod).stream().noneMatch(file -> file.contains("ShopXItems")));
-        assertFalse(Files.readString(mod.resolve("42/mod.info")).contains("loadModAfter"));
+        assertTrue(Files.readString(mod.resolve("42/mod.info")).endsWith("\nrequire=NewMusic\n"));
+    }
+
+    @Test
+    void requiresEveryModOnce() throws IOException {
+        row.priceA = 100;
+        project.parentModId = "\\NewMusic, KWRR_Shop,";
+        project.shopModId = " \\KWRR_Shop";
+        Path info = exporter().run().folder().resolve("Contents/mods/MyPack/42/mod.info");
+        assertTrue(Files.readString(info).endsWith("\nrequire=NewMusic,KWRR_Shop\nloadModAfter=\\KWRR_Shop\n"));
+
+        project.parentModId = "";
+        project.shopModId = "";
+        exporter().run();
+        assertTrue(Files.readString(info).endsWith("\nauthor=\n"));
     }
 
     @Test
