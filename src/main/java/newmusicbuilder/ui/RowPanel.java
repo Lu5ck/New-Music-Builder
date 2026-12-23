@@ -173,6 +173,12 @@ final class RowPanel extends JPanel implements SongTable.Owner {
         singleSongs.stopEditing();
     }
 
+    void lengthsChanged() {
+        sideA.lengthsChanged();
+        sideB.lengthsChanged();
+        singleSongs.lengthsChanged();
+    }
+
     void picturesChanged() {
         pictures.refresh();
         updateState();
@@ -262,12 +268,12 @@ final class RowPanel extends JPanel implements SongTable.Owner {
     }
 
     @Override
-    public void songsAdded(List<Track> tracks, Runnable updated) {
+    public void songsAdded(List<Track> tracks) {
         if (row.singles) {
             tracks.forEach(track -> RowModes.chooseRandomPictures(window.project(), track, window.catalog()));
             pictures.show(row, singleSongs.selection());
         }
-        window.readDurations(tracks, updated);
+        window.readDurations(tracks);
         window.changed();
     }
 

@@ -47,7 +47,7 @@ final class SongTable extends JPanel {
         void songsSelected();
 
         /** Fills in what is only known about new songs later on. */
-        void songsAdded(List<Track> tracks, Runnable updated);
+        void songsAdded(List<Track> tracks);
 
         List<File> chooseSongs();
 
@@ -174,6 +174,10 @@ final class SongTable extends JPanel {
         model.fireTableDataChanged();
     }
 
+    void lengthsChanged() {
+        table.repaint();
+    }
+
     /** Takes over what is being typed into a cell. */
     void stopEditing() {
         if (table.isEditing() && !table.getCellEditor().stopCellEditing()) {
@@ -220,7 +224,7 @@ final class SongTable extends JPanel {
             return;
         }
         addTracks(added);
-        owner.songsAdded(added, model::fireLengthsUpdated);
+        owner.songsAdded(added);
     }
 
     void addTracks(List<Track> added) {
@@ -356,12 +360,6 @@ final class SongTable extends JPanel {
                 track.title = value.toString().strip();
             }
             owner.songsChanged();
-        }
-
-        void fireLengthsUpdated() {
-            for (int row = 0; row < tracks.size(); row++) {
-                fireTableCellUpdated(row, columns.indexOf(Column.LENGTH));
-            }
         }
     }
 

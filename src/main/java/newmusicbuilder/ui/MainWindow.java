@@ -18,6 +18,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
@@ -25,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
@@ -75,6 +77,7 @@ public final class MainWindow extends JFrame {
     private final FileDialogs dialogs = new FileDialogs(this, session);
     /** Works through one thing after the other, so that the last choice of a cover wins. */
     private final ExecutorService background = Executors.newSingleThreadExecutor(MainWindow::daemon);
+    private final ExecutorService lengthReaders = Executors.newFixedThreadPool(3, MainWindow::daemon);
     private final Timer saveTimer = new Timer(800, event -> saveSession());
 
     private final DefaultListModel<MediaRow> rows = new DefaultListModel<>();
@@ -257,19 +260,23 @@ public final class MainWindow extends JFrame {
         log.setCaretPosition(log.getDocument().getLength());
     }
 
-    void readDurations(List<Track> tracks, Runnable updated) {
-        List<Track> pending = List.copyOf(tracks);
-        background.execute(() -> {
-            Ffmpeg ffmpeg = new Ffmpeg();
-            for (Track track : pending) {
-                String duration = ffmpeg.duration(Path.of(track.sourcePath));
+    /** Reads the lengths of songs in the background. */
+    void readDurations(List<Track> tracks) {
+        Project project = project();
+        Ffmpeg ffmpeg = new Ffmpeg();
+        // The same song is often used several times.
+        Map<String, List<Track>> tracksByFile = tracks.stream()
+                .collect(Collectors.groupingBy(track -> track.sourcePath, LinkedHashMap::new, Collectors.toList()));
+        tracksByFile.forEach((path, sameSong) -> lengthReaders.execute(() -> {
+            String duration = project == project() ? ffmpeg.duration(Path.of(path)) : "";
+            if (!duration.isEmpty()) {
                 SwingUtilities.invokeLater(() -> {
-                    track.duration = duration;
-                    updated.run();
+                    sameSong.forEach(track -> track.duration = duration);
+                    rowPanel.lengthsChanged();
                     changed();
                 });
             }
-        });
+        }));
     }
 
     /** Makes the pictures that a row does not have yet, if that is supposed to happen by itself. */
@@ -389,6 +396,8 @@ public final class MainWindow extends JFrame {
         showRows(0);
         project().rows.forEach(this::restoreTextures);
         reportMissingFiles();
+        readDurations(project().rows.stream().flatMap(row -> Stream.concat(row.sideA.stream(), row.sideB.stream()))
+                .filter(track -> track.duration.isBlank() && Assets.isFile(track.sourcePath)).toList());
     }
 
     private void reportMissingFiles() {
