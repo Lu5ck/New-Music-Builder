@@ -1,5 +1,6 @@
 package newmusicbuilder.ui;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Desktop;
@@ -18,9 +19,11 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
@@ -50,16 +53,19 @@ import newmusicbuilder.audio.Ffmpeg;
 import newmusicbuilder.export.Exporter;
 import newmusicbuilder.export.Names;
 import newmusicbuilder.image.CoverTextures;
+import newmusicbuilder.model.Appearance;
 import newmusicbuilder.model.AppearanceKind;
 import newmusicbuilder.model.GeneratedImage;
 import newmusicbuilder.model.MediaRow;
 import newmusicbuilder.model.Project;
 import newmusicbuilder.model.Track;
+import newmusicbuilder.project.MissingFiles;
 import newmusicbuilder.project.ProjectJson;
 import newmusicbuilder.project.Session;
 
 /** The window with everything in it. */
 public final class MainWindow extends JFrame {
+    private static final int MAX_LISTED_FILES = 10;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     private final Session session = Session.load();
@@ -75,7 +81,7 @@ public final class MainWindow extends JFrame {
     private final JMenu recentMenu = new JMenu("Open recent");
     private final JTextArea log = new JTextArea(5, 40);
     private final JProgressBar progress = new JProgressBar();
-    private final JButton exportButton = new JButton("Export");
+    private final JButton exportButton = new JButton("Export mod");
     private final JButton openFolderButton =
             Ui.button("Open folder", "Open the exported pack", event -> openExportFolder());
     private final ModPanel modPanel;
@@ -103,6 +109,13 @@ public final class MainWindow extends JFrame {
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Music", createMusicTab());
         tabs.addTab("Mod", modPanel);
+        JPanel projectButtons = Ui.row(
+                Ui.button("Open project (.json)...",
+                        "Open a project file of this program or of the original New Music Builder", event -> openProject()),
+                Ui.button("Save project (.json)", "Save the project, to open it again later",
+                        event -> save(session.projectFile)));
+        projectButtons.setBorder(BorderFactory.createEmptyBorder(0, 24, 0, 8));
+        tabs.putClientProperty(FlatClientProperties.TABBED_PANE_TRAILING_COMPONENT, projectButtons);
 
         exportButton.putClientProperty("FlatLaf.style",
                 "background: $Button.default.background; foreground: $Button.default.foreground");
@@ -179,12 +192,22 @@ public final class MainWindow extends JFrame {
 
     private JMenuBar createMenu() {
         JMenu file = new JMenu("File");
-        file.add(item("New", KeyEvent.VK_N, 0, this::newProject));
-        file.add(item("Open...", KeyEvent.VK_O, 0, this::openProject));
+        file.add(item("New project", KeyEvent.VK_N, 0, this::newProject));
+        file.add(item("Open project (.json)...", KeyEvent.VK_O, 0, this::openProject));
         file.add(recentMenu);
+        Path originalSession = AppDirs.originalSession();
+        if (originalSession != null) {
+            JMenuItem item = new JMenuItem("Import last session of the original New Music Builder");
+            item.addActionListener(event -> {
+                if (mayCloseProject()) {
+                    open(originalSession);
+                }
+            });
+            file.add(item);
+        }
         file.addSeparator();
-        file.add(item("Save", KeyEvent.VK_S, 0, () -> save(session.projectFile)));
-        file.add(item("Save as...", KeyEvent.VK_S, KeyEvent.SHIFT_DOWN_MASK, () -> save(null)));
+        file.add(item("Save project (.json)", KeyEvent.VK_S, 0, () -> save(session.projectFile)));
+        file.add(item("Save project as...", KeyEvent.VK_S, KeyEvent.SHIFT_DOWN_MASK, () -> save(null)));
         file.addSeparator();
         file.add(item("Exit", KeyEvent.VK_Q, 0, this::exit));
         JMenuBar bar = new JMenuBar();
@@ -257,16 +280,41 @@ public final class MainWindow extends JFrame {
 
     void makeTextures(MediaRow row, boolean onlyMissing) {
         Project project = project();
-        String cover = row.coverPath;
-        String normalized = CoverTextures.normalizePath(cover);
+        String normalized = CoverTextures.normalizePath(row.coverPath);
         List<AppearanceKind> kinds = new ArrayList<>(CoverTextures.kindsFor(row));
         if (onlyMissing) {
             kinds.removeIf(kind -> project.generatedImages.stream().anyMatch(image -> image.kind == kind
                     && image.coverPath.equals(normalized) && Assets.isFile(image.inventory) && Assets.isFile(image.world)));
         }
+        renderTextures(row, kinds, images -> {
+            CoverTextures.apply(project, row, images);
+            log("Made textures from " + Names.fileName(row.coverPath)
+                    + (row.singles ? ". Select songs and click the new picture to use it." : "."));
+        });
+    }
+
+    /** Makes pictures again whose files are gone. The other pictures of the row stay as they are. */
+    private void restoreTextures(MediaRow row) {
+        Project project = project();
+        Map<AppearanceKind, List<Appearance>> lost = CoverTextures.lost(row);
+        if (!lost.isEmpty() && !Assets.isFile(row.coverPath)) {
+            lost.values().forEach(pictures -> pictures.forEach(picture -> picture.set(new Appearance())));
+            log("The pictures of \"" + row.name + "\" that were made from its cover are gone, and so is the cover. "
+                    + "The standard pictures are used instead.");
+            return;
+        }
+        renderTextures(row, List.copyOf(lost.keySet()), images -> {
+            CoverTextures.restore(project, lost, images);
+            log("Made the textures of \"" + row.name + "\" again, because their files are gone.");
+        });
+    }
+
+    private void renderTextures(MediaRow row, List<AppearanceKind> kinds, Consumer<List<GeneratedImage>> whenDone) {
         if (kinds.isEmpty()) {
             return;
         }
+        Project project = project();
+        String cover = row.coverPath;
         Picture cassetteShell = CoverTextures.shell(catalog, project, row, AppearanceKind.CASSETTE);
         Picture caseShell = CoverTextures.shell(catalog, project, row, AppearanceKind.CASE);
         background.execute(() -> {
@@ -277,13 +325,11 @@ public final class MainWindow extends JFrame {
                     if (project != project() || !project.rows.contains(row) || !row.coverPath.equals(cover)) {
                         return;
                     }
-                    CoverTextures.apply(project, row, images);
+                    whenDone.accept(images);
                     thumbnails.clear();
                     if (rowList.getSelectedValue() == row) {
                         rowPanel.picturesChanged();
                     }
-                    log("Made textures from " + Names.fileName(cover)
-                            + (row.singles ? ". Select songs and click the new picture to use it." : "."));
                     changed();
                 });
             } catch (IOException | RuntimeException e) {
@@ -340,17 +386,22 @@ public final class MainWindow extends JFrame {
         updateRecentMenu();
         modPanel.show(project());
         showRows(0);
-        for (MediaRow row : project().rows) {
-            boolean lost = row.appearances.values().stream()
-                    .anyMatch(picture -> picture.key.startsWith("generated:") && !Assets.isFile(picture.inventory));
-            if (lost && Assets.isFile(row.coverPath)) {
-                makeTextures(row, true);
-            }
+        project().rows.forEach(this::restoreTextures);
+        reportMissingFiles();
+    }
+
+    private void reportMissingFiles() {
+        List<String> missing = List.copyOf(MissingFiles.of(project()));
+        if (!missing.isEmpty()) {
+            int more = missing.size() - MAX_LISTED_FILES;
+            log("Files of this project are missing:\n  "
+                    + String.join("\n  ", missing.subList(0, Math.min(missing.size(), MAX_LISTED_FILES)))
+                    + (more > 0 ? "\n  and " + more + " more" : ""));
         }
     }
 
     private void updateTitle() {
-        String name = session.projectFile == null ? "New project" : session.projectFile.getFileName().toString();
+        String name = session.projectFile == null ? "Unsaved project" : session.projectFile.getFileName().toString();
         setTitle((session.isModified() ? "*" : "") + name + " \u2013 New Music Builder");
     }
 
@@ -412,8 +463,9 @@ public final class MainWindow extends JFrame {
     }
 
     private void open(Path file) {
+        ProjectJson.Opened opened;
         try {
-            session.project = ProjectJson.load(file);
+            opened = ProjectJson.open(file);
         } catch (IOException e) {
             session.recent.remove(file.toString());
             updateRecentMenu();
@@ -421,8 +473,15 @@ public final class MainWindow extends JFrame {
                     JOptionPane.ERROR_MESSAGE);
             return;
         }
-        session.projectFile = file;
-        session.addRecent(file);
+        session.project = opened.project();
+        session.projectFile = opened.foreign() ? null : file;
+        if (opened.foreign()) {
+            log("Imported " + file + ". This file belongs to the original New Music Builder and will not be changed. "
+                    + "Save the project to a new file to keep it.");
+        } else {
+            session.addRecent(file);
+            log("Opened " + file);
+        }
         showProject();
         saveSession();
     }
@@ -535,7 +594,7 @@ public final class MainWindow extends JFrame {
             log(text);
             progress.setValue(text.startsWith("Exported") ? 100 : 0);
             progress.setString(text.startsWith("Exported") ? "Done" : "");
-            exportButton.setText("Export");
+            exportButton.setText("Export mod");
             exportButton.setEnabled(true);
             openFolderButton.setEnabled(true);
         });

@@ -4,17 +4,21 @@ import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import newmusicbuilder.assets.Assets;
 import newmusicbuilder.assets.Picture;
 import newmusicbuilder.assets.PictureCatalog;
 import newmusicbuilder.export.Names;
 import newmusicbuilder.image.Raster.Filter;
 import newmusicbuilder.image.Raster.Mask;
+import newmusicbuilder.model.Appearance;
 import newmusicbuilder.model.AppearanceKind;
 import newmusicbuilder.model.GeneratedImage;
 import newmusicbuilder.model.MediaRow;
 import newmusicbuilder.model.Project;
+import newmusicbuilder.model.Track;
 
 /** Renders the inventory icons and world textures of a row from its cover image. */
 public final class CoverTextures {
@@ -116,13 +120,50 @@ public final class CoverTextures {
      */
     public static void apply(Project project, MediaRow row, List<GeneratedImage> images) {
         for (GeneratedImage image : images) {
-            project.generatedImages.removeIf(old -> old.kind == image.kind && old.coverPath.equals(image.coverPath));
-            project.generatedImages.add(image);
+            add(project, image);
             if (!row.singles) {
-                new Picture(image.key, image.label, image.kind, Picture.Origin.GENERATED, image.inventory, image.world, "", "")
-                        .applyTo(row.appearances.get(image.kind));
+                select(image, row.appearances.get(image.kind));
             }
         }
+    }
+
+    /** The choices of a row and its songs that stand for a rendered picture whose files are gone. */
+    public static Map<AppearanceKind, List<Appearance>> lost(MediaRow row) {
+        Map<AppearanceKind, List<Appearance>> lost = new EnumMap<>(AppearanceKind.class);
+        row.appearances.forEach((kind, appearance) -> addIfLost(lost, kind, appearance));
+        for (List<Track> side : List.of(row.sideA, row.sideB)) {
+            for (Track track : side) {
+                track.appearances.forEach((kind, appearance) -> addIfLost(lost, kind.playable(), appearance));
+            }
+        }
+        return lost;
+    }
+
+    private static void addIfLost(
+            Map<AppearanceKind, List<Appearance>> lost, AppearanceKind kind, Appearance appearance) {
+        if (appearance.key.startsWith("generated:")
+                && !(Assets.isFile(appearance.inventory) && Assets.isFile(appearance.world))) {
+            lost.computeIfAbsent(kind, key -> new ArrayList<>()).add(appearance);
+        }
+    }
+
+    /** Adds rendered pictures to the project and selects them only where they were selected before. */
+    public static void restore(
+            Project project, Map<AppearanceKind, List<Appearance>> lost, List<GeneratedImage> images) {
+        for (GeneratedImage image : images) {
+            add(project, image);
+            lost.getOrDefault(image.kind, List.of()).forEach(appearance -> select(image, appearance));
+        }
+    }
+
+    private static void add(Project project, GeneratedImage image) {
+        project.generatedImages.removeIf(old -> old.kind == image.kind && old.coverPath.equals(image.coverPath));
+        project.generatedImages.add(image);
+    }
+
+    private static void select(GeneratedImage image, Appearance appearance) {
+        new Picture(image.key, image.label, image.kind, Picture.Origin.GENERATED, image.inventory, image.world, "", "")
+                .applyTo(appearance);
     }
 
     /** The picture whose shell surrounds the cover. A picture made from a cover is no good as a shell. */

@@ -6,7 +6,7 @@ A Java port of New Music Builder, the builder software for
 [Tali's New Music](https://steamcommunity.com/sharedfiles/filedetails/?id=3739256725). It makes music packs for
 Project Zomboid (Build 42): cassettes, vinyl records and CDs with one or more songs.
 
-It can open the projects of the Python version.
+It can open the projects of the Python version, see [Projects](#projects).
 
 ## Differences to the Python version
 
@@ -39,7 +39,23 @@ ffmpeg is included, but only for the system the file was built for.
    folders on the tables.
 3. Choose a cover, and pictures for the items.
 4. Enter prices for what should be sold.
-5. **Export**. The pack is written to the Workshop folder. An older export with the same name is replaced.
+5. **Export mod**. The pack is written to the Workshop folder. An older export with the same name is replaced.
+
+### Projects
+
+**Open project (.json)...** and **Save project (.json)** are next to the tabs and in the **File** menu. The program also
+remembers unsaved work until the next start.
+
+Files of the original New Music Builder are opened the same way:
+
+- Projects that you have saved there (`.nmbproj.json`).
+- What was open there last, saved or not (`last_session.json`). On Windows, use **File > Import last session of the
+  original New Music Builder**. The entry is there when the file exists in
+  `%LOCALAPPDATA%\NewMusicBuilder\workspace`.
+
+These files are not changed. Saving asks for a new file, because the original does not know about prices and would
+remove them. A project refers to songs and covers by their location, so they have to be where they were. The log lists
+files that are missing.
 
 ### Shop prices
 

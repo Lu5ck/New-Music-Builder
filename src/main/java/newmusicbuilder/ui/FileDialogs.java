@@ -56,7 +56,7 @@ final class FileDialogs {
 
     Path openProject() {
         JFileChooser chooser = chooser("Open project", session.projectFolder);
-        chooser.setFileFilter(new FileNameExtensionFilter("New Music Builder projects", "json"));
+        chooser.setFileFilter(new FileNameExtensionFilter("New Music Builder projects (*.json)", "json"));
         if (chooser.showOpenDialog(parent) != JFileChooser.APPROVE_OPTION) {
             return null;
         }
@@ -66,7 +66,7 @@ final class FileDialogs {
 
     Path saveProject(String suggestedName) {
         JFileChooser chooser = chooser("Save project", session.projectFolder);
-        chooser.setFileFilter(new FileNameExtensionFilter("New Music Builder projects", "json"));
+        chooser.setFileFilter(new FileNameExtensionFilter("New Music Builder projects (*.json)", "json"));
         chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), suggestedName + ProjectJson.EXTENSION));
         while (chooser.showSaveDialog(parent) == JFileChooser.APPROVE_OPTION) {
             File file = chooser.getSelectedFile();

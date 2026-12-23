@@ -40,6 +40,7 @@ class ProjectJsonTest {
 
         Path file = temp.resolve("test" + ProjectJson.EXTENSION);
         ProjectJson.save(project, file);
+        assertFalse(ProjectJson.open(file).foreign());
         Project loaded = ProjectJson.load(file);
         assertEquals(ProjectJson.toJson(project), ProjectJson.toJson(loaded));
         MediaRow loadedRow = loaded.rows.get(0);
@@ -54,15 +55,18 @@ class ProjectJsonTest {
     @Test
     void opensProjectsOfThePythonVersion() throws IOException {
         Path file = temp.resolve("old.json");
-        Files.writeString(file, """
+        String json = """
                 {"mod_name": "Old", "mod_id": "Old", "ogg_output_folder": "music", "workshop_output_folder": "ws",
                  "sample_rate": 32000, "compression_quality": 0.35, "media_rows": [
                    {"row_id": 1, "media_name": "Album",
                     "tracks_a": [{"source_path": "one.wav", "display_label": "One", "duration": "00:00:08"}],
                     "tracks_b": [{"source_path": "two.wav", "display_label": "Two", "duration": "00:00:05"}],
                     "appearances": {"cassette": {"selected_asset_key": "cassette:7"}}}]}
-                """);
-        Project project = ProjectJson.load(file);
+                """;
+        Files.writeString(file, json);
+        ProjectJson.Opened opened = ProjectJson.open(file);
+        assertTrue(opened.foreign());
+        Project project = opened.project();
         assertEquals("ws", project.workshopFolder);
         assertEquals(32000, project.sampleRate);
         assertEquals(Project.DEFAULT_SHOP_MOD_ID, project.shopModId);
@@ -72,12 +76,32 @@ class ProjectJsonTest {
         assertEquals("cassette:7", row.appearances.get(AppearanceKind.CASSETTE).key);
         assertNull(row.priceA);
         assertNull(row.sideA.get(0).price);
+
+        // Unsaved work of the Python version is in a file with the project one level deeper.
+        Files.writeString(file, "{\"current_path\": \"\", \"project\": " + json + ", \"text_tooltips_enabled\": true}");
+        ProjectJson.Opened session = ProjectJson.open(file);
+        assertTrue(session.foreign());
+        assertEquals(ProjectJson.toJson(project), ProjectJson.toJson(session.project()));
+    }
+
+    @Test
+    void listsMissingFilesOnce() throws IOException {
+        Project project = Project.createDefault();
+        MediaRow row = project.rows.get(0);
+        Path song = Files.createFile(temp.resolve("song.mp3"));
+        for (String path : List.of(song.toString(), "gone.mp3", "gone.mp3", "")) {
+            Track track = new Track();
+            track.sourcePath = path;
+            row.sideB.add(track);
+        }
+        row.coverPath = "cover.png";
+        assertEquals(List.of("cover.png", "gone.mp3"), List.copyOf(MissingFiles.of(project)));
     }
 
     @Test
     void refusesOtherFiles() throws IOException {
         Path file = temp.resolve("other.json");
-        for (String text : List.of("", "[]", "{", "song")) {
+        for (String text : List.of("", "[]", "{", "song", "{}", "{\"recent\": []}", "{\"project\": {}}")) {
             Files.writeString(file, text);
             assertThrows(IOException.class, () -> ProjectJson.load(file), text);
         }

@@ -46,6 +46,13 @@ public final class AppDirs {
         return state().resolve("Generated Textures");
     }
 
+    /** Where the installed Python version keeps unsaved work, or null when there is none. */
+    public static Path originalSession() {
+        Path data = fromEnvironment("LOCALAPPDATA", null);
+        Path file = data == null ? null : data.resolve("NewMusicBuilder/workspace/last_session.json");
+        return file != null && Files.isRegularFile(file) ? file : null;
+    }
+
     private static Path fromEnvironment(String variable, Path fallback) {
         String value = System.getenv(variable);
         return value == null || value.isBlank() ? fallback : Path.of(value);

@@ -28,8 +28,9 @@ import newmusicbuilder.model.Track;
 /**
  * Reads and writes {@code .nmbproj.json} files.
  *
- * <p>The names match the project files of the Python version, so its projects can be opened. Missing
- * or damaged values fall back to their defaults.
+ * <p>The names match the project files of the Python version, so its projects can be opened. Only
+ * files of this version contain {@code shop_mod_id}. Missing or damaged values fall back to their
+ * defaults.
  */
 public final class ProjectJson {
     public static final String EXTENSION = ".nmbproj.json";
@@ -38,16 +39,35 @@ public final class ProjectJson {
 
     private ProjectJson() {}
 
-    public static Project load(Path file) throws IOException {
+    /**
+     * A project that was read from a file.
+     *
+     * @param foreign true when the file belongs to the Python version. That program would lose the
+     *     prices, or its last session, so the file must not be overwritten.
+     */
+    public record Opened(Project project, boolean foreign) {}
+
+    /** Reads project files, and the {@code last_session.json} in which the Python version keeps unsaved work. */
+    public static Opened open(Path file) throws IOException {
+        JsonElement element;
         try {
-            JsonElement json = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
-            if (!json.isJsonObject()) {
-                throw new IOException("This is not a New Music Builder project: " + file);
-            }
-            return fromJson(json.getAsJsonObject());
+            element = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
         } catch (JsonParseException e) {
             throw new IOException("The project file is damaged: " + file, e);
         }
+        JsonObject json = element.isJsonObject() ? element.getAsJsonObject() : new JsonObject();
+        boolean session = json.has("project");
+        if (session) {
+            json = object(json, "project");
+        }
+        if (json.get("media_rows") == null || !json.get("media_rows").isJsonArray()) {
+            throw new IOException("This is not a New Music Builder project: " + file);
+        }
+        return new Opened(fromJson(json), session || !json.has("shop_mod_id"));
+    }
+
+    public static Project load(Path file) throws IOException {
+        return open(file).project();
     }
 
     public static void save(Project project, Path file) throws IOException {
