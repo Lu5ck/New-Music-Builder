@@ -1,0 +1,101 @@
+package newmusicbuilder.project;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import newmusicbuilder.assets.PictureCatalog;
+import newmusicbuilder.model.AppearanceKind;
+import newmusicbuilder.model.MediaKind;
+import newmusicbuilder.model.MediaRow;
+import newmusicbuilder.model.Project;
+import newmusicbuilder.model.Track;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ProjectJsonTest {
+    @TempDir
+    Path temp;
+
+    @Test
+    void keepsEverythingWhenSavedAndLoaded() throws IOException {
+        Project project = Project.createDefault();
+        project.modName = "\u591c";
+        project.shopModId = "OtherShop";
+        project.sampleRate = 48000;
+        MediaRow row = project.rows.get(0);
+        row.priceA = 1;
+        row.priceFull = 3;
+        row.split.put(MediaKind.CD, true);
+        Track track = new Track();
+        track.sourcePath = "a.mp3";
+        track.price = 75;
+        row.sideA.add(track);
+
+        Path file = temp.resolve("test" + ProjectJson.EXTENSION);
+        ProjectJson.save(project, file);
+        Project loaded = ProjectJson.load(file);
+        assertEquals(ProjectJson.toJson(project), ProjectJson.toJson(loaded));
+        MediaRow loadedRow = loaded.rows.get(0);
+        assertEquals(1, loadedRow.priceA);
+        assertNull(loadedRow.priceB);
+        assertEquals(3, loadedRow.priceFull);
+        assertEquals(75, loadedRow.sideA.get(0).price);
+        assertTrue(loadedRow.split.get(MediaKind.CD));
+        assertEquals("OtherShop", loaded.shopModId);
+    }
+
+    @Test
+    void opensProjectsOfThePythonVersion() throws IOException {
+        Path file = temp.resolve("old.json");
+        Files.writeString(file, """
+                {"mod_name": "Old", "mod_id": "Old", "ogg_output_folder": "music", "workshop_output_folder": "ws",
+                 "sample_rate": 32000, "compression_quality": 0.35, "media_rows": [
+                   {"row_id": 1, "media_name": "Album",
+                    "tracks_a": [{"source_path": "one.wav", "display_label": "One", "duration": "00:00:08"}],
+                    "tracks_b": [{"source_path": "two.wav", "display_label": "Two", "duration": "00:00:05"}],
+                    "appearances": {"cassette": {"selected_asset_key": "cassette:7"}}}]}
+                """);
+        Project project = ProjectJson.load(file);
+        assertEquals("ws", project.workshopFolder);
+        assertEquals(32000, project.sampleRate);
+        assertEquals(Project.DEFAULT_SHOP_MOD_ID, project.shopModId);
+        MediaRow row = project.rows.get(0);
+        assertEquals(List.of("One"), row.sideA.stream().map(track -> track.title).toList());
+        assertEquals(List.of("Two"), row.sideB.stream().map(track -> track.title).toList());
+        assertEquals("cassette:7", row.appearances.get(AppearanceKind.CASSETTE).key);
+        assertNull(row.priceA);
+        assertNull(row.sideA.get(0).price);
+    }
+
+    @Test
+    void refusesOtherFiles() throws IOException {
+        Path file = temp.resolve("other.json");
+        for (String text : List.of("", "[]", "{", "song")) {
+            Files.writeString(file, text);
+            assertThrows(IOException.class, () -> ProjectJson.load(file), text);
+        }
+    }
+
+    @Test
+    void switchingToSinglesAndBackKeepsAllSongs() {
+        Project project = Project.createDefault();
+        MediaRow row = project.rows.get(0);
+        row.sideA.add(new Track());
+        row.sideB.add(new Track());
+        RowModes.toSingles(project, row, new PictureCatalog());
+        assertEquals(2, row.sideA.size());
+        assertTrue(row.sideB.isEmpty());
+        String key = row.sideA.get(0).appearances.get(MediaKind.CD).key;
+        assertFalse(key.isEmpty());
+        RowModes.toMixtape(row);
+        assertEquals(2, row.sideA.size());
+        assertEquals(key, row.appearances.get(AppearanceKind.CD).key);
+    }
+}

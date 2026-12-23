@@ -44,3 +44,4 @@ _references/
 # OS
 .DS_Store
 Thumbs.db
+target/

@@ -1,113 +1,101 @@
 ![New Music Builder](docs/images/NewMusicBuilder-640-transparent.png)
 
-# New Music Builder
+# New Music Builder (Java)
 
-New Music Builder is the builder software for [Tali's New Music](https://steamcommunity.com/sharedfiles/filedetails/?id=3739256725).
+A Java port of New Music Builder, the builder software for
+[Tali's New Music](https://steamcommunity.com/sharedfiles/filedetails/?id=3739256725). It makes music packs for
+Project Zomboid (Build 42): cassettes, vinyl records and CDs with one or more songs.
 
-It is made to help Project Zomboid modders create multitrack music media quickly and cleanly, with less manual setup and less trial-and-error during export.
+It can open the projects of the Python version.
 
-## What It Does
+## Differences to the Python version
 
-New Music Builder helps you assemble workshop-ready music packs with:
+- There is one `mod.info`, in the `42` folder, with its `poster.png` and `icon.png`.
+- All media files (Lua, scripts, textures, sounds, translations) are in `common/media`.
+- There is no separate folder for converted songs. They go straight into the mod.
+- Items can have a price. Those with a price are added to the shop (see below).
+- The window is simpler.
 
-- multitrack cassette, vinyl, and CD media setup
-- row-based media authoring with expand/collapse, drag/reorder, and per-row song management
-- cover and appearance selection across cassette, case, vinyl, jacket, and CD cover assets
-- automatic cover-driven texture generation for cassette, case, vinyl, jacket, and CD cover outputs
-- audio conversion and compression
-- preview and organization tools while authoring
-- workshop poster preview and export support
-- export into Project Zomboid mod/workshop folder structure
+## Get it
 
-## About the App
+Every push to the `java` branch is built by GitHub Actions. Open the **Actions** tab, choose the latest **Build** run and
+download the artifact for your system: `NewMusicBuilder-windows`, `NewMusicBuilder-linux` or `NewMusicBuilder-macos`.
+You have to be signed in to GitHub. Builds are kept for 30 days; **Run workflow** makes a new one.
 
-Use this if you want to build custom music media for Tali's New Music in Project Zomboid without hand-authoring all of the supporting files yourself.
-Created specifically for media packs where multiple tracks and media appearances need to be managed together.
+The artifact is a zip file with `NewMusicBuilder.jar` inside. It needs [Java 17 or later](https://adoptium.net/). Open it
+with a double click, or run:
 
-## Version
-
-Current version: `0.4.2`
-
-This is the `0.4.2` release focused on scaling mixed `Mixtape` and `Singles` packs cleanly, preserving fast export behavior on very large libraries, and stabilizing the export queue and generated preview flow for 1000+ song builds.
-
-Highlights:
-
-- streamlined Module 2, Module 4, and Module 5 behavior for large packs
-- faster export throughput with bounded simultaneous conversion and calmer live logging
-- improved `.ogg` passthrough and abort responsiveness during heavy builds
-- moved Legacy Mode from a global project toggle to a per-row `Mixtape` / `Singles` switch
-- added clean mixed-pack support so both row types can live in the same export
-
-## Platform Support
-
-- Windows is the main packaged release target.
-- Linux and macOS are expected to run from source with Python 3.12+.
-- The codebase tries to stay cross-platform where practical, but Windows is still the primary supported release environment.
-
-## Windows Packaged Release Notes
-
-The Windows download is an unsigned packaged Python desktop app.
-
-That means some antivirus tools may show heuristic warnings for the release even when the bundle is clean, because the app ships with Python runtime files, native DLLs, and application assets together.
-
-To reduce false positives, the packaged release is kept as static as possible:
-
-- runtime state is created on first launch under `%LOCALAPPDATA%\NewMusicBuilder`
-- the shipped app folder is kept focused on the executable and required runtime files
-- unnecessary packaging leftovers are pruned from the release zip
-
-If you are cautious about packaged executables, the source/manual-run path below remains available.
-
-## Current State
-
-- Song pack export is working end to end.
-- Automatic texture generation is in place for cassette, case, vinyl, jacket, and CD cover media.
-- Covers, compression, naming, organization, Lua/bootstrap output, workshop poster output, and texture export are in place.
-- The project is in cleanup, smoothness, and release-shaping mode rather than broad feature churn.
-
-## Run From Source
-
-### Linux / macOS
-
-Run these commands from the repo folder:
-
-```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python main.py
+```
+java -jar NewMusicBuilder.jar
 ```
 
-If `python3.12` is not installed, use your system package manager first.
+ffmpeg is included, but only for the system the file was built for.
 
-If `tkinter` is missing, install your distro's Tk package and try again.
+## Use it
 
-### Windows
+1. **Mod** tab: enter the name and ID of the mod and choose the Workshop folder, usually `Zomboid/Workshop` in your user
+   folder.
+2. **Music** tab: add an entry for each album, or one for a list of singles, and add the songs. You can drop files and
+   folders on the tables.
+3. Choose a cover, and pictures for the items.
+4. Enter prices for what should be sold.
+5. **Export**. The pack is written to the Workshop folder. An older export with the same name is replaced.
 
-Run these commands from the repo folder:
+### Shop prices
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python main.py
+The prices are written to `common/media/lua/shared/ShopXItems/Shop_Music_<mod ID>.lua`, in the format of `KWRR_Shop` for
+Shops Expanded. The items appear in its tabs for cassettes, vinyl and CDs.
+
+| Item | Price that is used |
+| --- | --- |
+| Single song | The price of the song in the table |
+| Album split into an A and a B item | "A side" and "B side" |
+| Album with both sides in one item | "Both sides" |
+| Album with songs on one side only | The price of that side |
+
+Items without a price are not sold. Without any price, there is no shop file.
+
+The shop mod starts with an empty list, so the pack has to load after it. The export takes care of that with
+`loadModAfter` in `mod.info`. If your shop has another mod ID than `KWRR_Shop`, change it in the **Mod** tab.
+
+### What is exported
+
+```
+<Mod name>/
+  workshop.txt
+  preview.png
+  Contents/mods/<Mod ID>/
+    42/
+      mod.info, poster.png, icon.png
+    common/media/
+      lua/        albums, translations, distribution, ShopXItems
+      scripts/    items, models and sounds
+      sound/      songs
+      textures/   pictures made from covers and your own pictures
 ```
 
-If double-clicking `main.py` just flashes and closes, use `Launch New Music Builder.bat` instead so startup errors stay visible.
+`workshop.txt` is written anew with each export, without the ID that Steam gives to an uploaded item. Keep a copy of that
+ID to update the item later.
 
-## Repo Notes
+## Build it
 
-- `src/new_music_builder/` contains the application code.
-- `assets/` contains runtime assets used by the builder.
-- `workspace/`, `logs/`, and `Generated Textures/` are source-run runtime/state locations and should not be treated as source content.
-- packaged Windows releases create runtime state under `%LOCALAPPDATA%\NewMusicBuilder`.
-- `_references/` is kept out of Git and is not part of the public source distribution.
+This needs a JDK (17 or later) and Maven:
+
+```
+mvn verify
+java -jar target/NewMusicBuilder.jar
+```
+
+The program keeps its own files, such as the last project and textures made from covers, in
+`%LOCALAPPDATA%\NewMusicBuilderJava` on Windows, `~/Library/Application Support/NewMusicBuilderJava` on macOS and
+`~/.local/share/NewMusicBuilderJava` on Linux. Set the environment variable `NMB_FFMPEG` to use another ffmpeg.
 
 ## Copyright and License
 
 Copyright © 2026 Talismon. All rights reserved.
 
 This repository is published to establish authorship and development history.
-No part of this project may be copied, redistributed, reuploaded, modified for release, or incorporated into another application, mod, tool, or project without explicit written permission.
+No part of this project may be copied, redistributed, reuploaded, modified for release, or incorporated into another
+application, mod, tool, or project without explicit written permission.
 
-See [LICENSE.md](LICENSE.md) for full terms.
+See [LICENSE.md](LICENSE.md) for full terms. The builds on GitHub Actions are for testing and are not a release.

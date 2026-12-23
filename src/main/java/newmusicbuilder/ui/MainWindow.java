@@ -1,0 +1,560 @@
+package newmusicbuilder.ui;
+
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Desktop;
+import java.awt.Dimension;
+import java.awt.Toolkit;
+import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javax.imageio.ImageIO;
+import javax.swing.BorderFactory;
+import javax.swing.DefaultListCellRenderer;
+import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JList;
+import javax.swing.JMenu;
+import javax.swing.JMenuBar;
+import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JProgressBar;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTextArea;
+import javax.swing.KeyStroke;
+import javax.swing.ListSelectionModel;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import newmusicbuilder.AppDirs;
+import newmusicbuilder.assets.Assets;
+import newmusicbuilder.assets.Picture;
+import newmusicbuilder.assets.PictureCatalog;
+import newmusicbuilder.audio.Ffmpeg;
+import newmusicbuilder.export.Exporter;
+import newmusicbuilder.export.Names;
+import newmusicbuilder.image.CoverTextures;
+import newmusicbuilder.model.AppearanceKind;
+import newmusicbuilder.model.GeneratedImage;
+import newmusicbuilder.model.MediaRow;
+import newmusicbuilder.model.Project;
+import newmusicbuilder.model.Track;
+import newmusicbuilder.project.ProjectJson;
+import newmusicbuilder.project.Session;
+
+/** The window with everything in it. */
+public final class MainWindow extends JFrame {
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
+
+    private final Session session = Session.load();
+    private final PictureCatalog catalog = new PictureCatalog();
+    private final Thumbnails thumbnails = new Thumbnails();
+    private final FileDialogs dialogs = new FileDialogs(this, session);
+    /** Works through one thing after the other, so that the last choice of a cover wins. */
+    private final ExecutorService background = Executors.newSingleThreadExecutor(MainWindow::daemon);
+    private final Timer saveTimer = new Timer(800, event -> saveSession());
+
+    private final DefaultListModel<MediaRow> rows = new DefaultListModel<>();
+    private final JList<MediaRow> rowList = new JList<>(rows);
+    private final JMenu recentMenu = new JMenu("Open recent");
+    private final JTextArea log = new JTextArea(5, 40);
+    private final JProgressBar progress = new JProgressBar();
+    private final JButton exportButton = new JButton("Export");
+    private final JButton openFolderButton =
+            Ui.button("Open folder", "Open the exported pack", event -> openExportFolder());
+    private final ModPanel modPanel;
+    private final RowPanel rowPanel;
+    private Exporter exporter;
+
+    public MainWindow() {
+        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                exit();
+            }
+        });
+        try (InputStream icon = Assets.open(Assets.reference("AppIcon/NMB-Ico256.png"))) {
+            setIconImage(ImageIO.read(icon));
+        } catch (IOException e) {
+            // The default icon will do.
+        }
+        saveTimer.setRepeats(false);
+        setJMenuBar(createMenu());
+
+        rowPanel = new RowPanel(this);
+        modPanel = new ModPanel(this);
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("Music", createMusicTab());
+        tabs.addTab("Mod", modPanel);
+
+        exportButton.putClientProperty("FlatLaf.style",
+                "background: $Button.default.background; foreground: $Button.default.foreground");
+        exportButton.addActionListener(event -> exportOrCancel());
+        progress.setStringPainted(true);
+        progress.setString("");
+        JPanel exportRow = new JPanel(new BorderLayout(8, 0));
+        exportRow.add(progress, BorderLayout.CENTER);
+        exportRow.add(Ui.row(exportButton, openFolderButton), BorderLayout.EAST);
+        log.setEditable(false);
+        log.setLineWrap(true);
+        log.setWrapStyleWord(true);
+        JPanel bottom = new JPanel(new BorderLayout(0, 6));
+        bottom.setBorder(BorderFactory.createEmptyBorder(6, 8, 8, 8));
+        bottom.add(exportRow, BorderLayout.NORTH);
+        bottom.add(new JScrollPane(log), BorderLayout.CENTER);
+
+        add(tabs, BorderLayout.CENTER);
+        add(bottom, BorderLayout.SOUTH);
+        setMinimumSize(new Dimension(1160, 680));
+        Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
+        setSize(Math.min(1280, screen.width), Math.min(900, screen.height - 40));
+        setLocationRelativeTo(null);
+
+        if (session.project.workshopFolder.isBlank() && AppDirs.findWorkshopFolder() != null) {
+            session.project.workshopFolder = AppDirs.findWorkshopFolder().toString();
+        }
+        showProject();
+    }
+
+    private static Thread daemon(Runnable task) {
+        Thread thread = new Thread(task, "background");
+        thread.setDaemon(true);
+        return thread;
+    }
+
+    private JSplitPane createMusicTab() {
+        rowList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        rowList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean selected, boolean focused) {
+                MediaRow row = (MediaRow) value;
+                int songs = row.sideA.size() + row.sideB.size();
+                String text = (row.name.isBlank() ? "(no name)" : row.name) + "  \u2013  "
+                        + (row.singles ? "singles, " : "") + songs + (songs == 1 ? " song" : " songs");
+                super.getListCellRendererComponent(list, text, index, selected, focused);
+                setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+                return this;
+            }
+        });
+        rowList.addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting() && rowList.getSelectedValue() != null) {
+                rowPanel.stopEditing();
+                rowPanel.show(rowList.getSelectedValue());
+            }
+        });
+        JPanel left = new JPanel(new BorderLayout(0, 6));
+        left.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 0));
+        JPanel buttons = Ui.row(
+                Ui.button("Add", "Add an album or a list of singles", event -> addRow()),
+                Ui.button("Remove", "Remove the selected entry", event -> removeRow()),
+                Ui.button("Up", null, event -> moveRow(-1)),
+                Ui.button("Down", null, event -> moveRow(1)));
+        left.add(buttons, BorderLayout.NORTH);
+        left.add(new JScrollPane(rowList, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER), BorderLayout.CENTER);
+        int width = buttons.getPreferredSize().width + 8;
+        left.setMinimumSize(new Dimension(width, 0));
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, rowPanel);
+        split.setDividerLocation(width);
+        return split;
+    }
+
+    private JMenuBar createMenu() {
+        JMenu file = new JMenu("File");
+        file.add(item("New", KeyEvent.VK_N, 0, this::newProject));
+        file.add(item("Open...", KeyEvent.VK_O, 0, this::openProject));
+        file.add(recentMenu);
+        file.addSeparator();
+        file.add(item("Save", KeyEvent.VK_S, 0, () -> save(session.projectFile)));
+        file.add(item("Save as...", KeyEvent.VK_S, KeyEvent.SHIFT_DOWN_MASK, () -> save(null)));
+        file.addSeparator();
+        file.add(item("Exit", KeyEvent.VK_Q, 0, this::exit));
+        JMenuBar bar = new JMenuBar();
+        bar.add(file);
+        return bar;
+    }
+
+    private static JMenuItem item(String text, int key, int modifiers, Runnable action) {
+        JMenuItem item = new JMenuItem(text);
+        item.setAccelerator(
+                KeyStroke.getKeyStroke(key, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | modifiers));
+        item.addActionListener(event -> action.run());
+        return item;
+    }
+
+    // ---------------------------------------------------------------- used by the panels
+
+    Project project() {
+        return session.project;
+    }
+
+    PictureCatalog catalog() {
+        return catalog;
+    }
+
+    Thumbnails thumbnails() {
+        return thumbnails;
+    }
+
+    FileDialogs dialogs() {
+        return dialogs;
+    }
+
+    /** Call this after every change of the project. */
+    void changed() {
+        saveTimer.restart();
+    }
+
+    /** The name, type or number of songs of a row is different now. */
+    void rowChanged() {
+        rowList.repaint();
+    }
+
+    void log(String text) {
+        log.append((log.getText().isEmpty() ? "" : "\n") + LocalTime.now().format(TIME) + "  " + text);
+        log.setCaretPosition(log.getDocument().getLength());
+    }
+
+    void readDurations(List<Track> tracks, Runnable updated) {
+        List<Track> pending = List.copyOf(tracks);
+        background.execute(() -> {
+            Ffmpeg ffmpeg = new Ffmpeg();
+            for (Track track : pending) {
+                String duration = ffmpeg.duration(Path.of(track.sourcePath));
+                SwingUtilities.invokeLater(() -> {
+                    track.duration = duration;
+                    updated.run();
+                    changed();
+                });
+            }
+        });
+    }
+
+    /** Makes the pictures that a row does not have yet, if that is supposed to happen by itself. */
+    void makeMissingTextures(MediaRow row) {
+        if (project().automaticTextures && Assets.isFile(row.coverPath)) {
+            makeTextures(row, true);
+        }
+    }
+
+    void makeTextures(MediaRow row, boolean onlyMissing) {
+        Project project = project();
+        String cover = row.coverPath;
+        String normalized = CoverTextures.normalizePath(cover);
+        List<AppearanceKind> kinds = new ArrayList<>(CoverTextures.kindsFor(row));
+        if (onlyMissing) {
+            kinds.removeIf(kind -> project.generatedImages.stream().anyMatch(image -> image.kind == kind
+                    && image.coverPath.equals(normalized) && Assets.isFile(image.inventory) && Assets.isFile(image.world)));
+        }
+        if (kinds.isEmpty()) {
+            return;
+        }
+        Picture cassetteShell = CoverTextures.shell(catalog, project, row, AppearanceKind.CASSETTE);
+        Picture caseShell = CoverTextures.shell(catalog, project, row, AppearanceKind.CASE);
+        background.execute(() -> {
+            try {
+                List<GeneratedImage> images = CoverTextures.render(
+                        cover, kinds, cassetteShell, caseShell, AppDirs.generatedTextures());
+                SwingUtilities.invokeLater(() -> {
+                    if (project != project() || !project.rows.contains(row) || !row.coverPath.equals(cover)) {
+                        return;
+                    }
+                    CoverTextures.apply(project, row, images);
+                    thumbnails.clear();
+                    if (rowList.getSelectedValue() == row) {
+                        rowPanel.picturesChanged();
+                    }
+                    log("Made textures from " + Names.fileName(cover)
+                            + (row.singles ? ". Select songs and click the new picture to use it." : "."));
+                    changed();
+                });
+            } catch (IOException | RuntimeException e) {
+                SwingUtilities.invokeLater(() -> log("Could not make textures from " + cover + ": " + e.getMessage()));
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- rows
+
+    private void showRows(int selected) {
+        rows.clear();
+        rows.addAll(project().rows);
+        rowList.setSelectedIndex(Math.min(selected, rows.size() - 1));
+        rowList.ensureIndexIsVisible(rowList.getSelectedIndex());
+    }
+
+    private void addRow() {
+        rowPanel.stopEditing();
+        project().addRow();
+        showRows(project().rows.size() - 1);
+        changed();
+    }
+
+    private void removeRow() {
+        MediaRow row = rowList.getSelectedValue();
+        if (row == null || (!(row.sideA.isEmpty() && row.sideB.isEmpty())
+                && JOptionPane.showConfirmDialog(this, "Remove \"" + row.name + "\" with all its songs?", "Remove",
+                        JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION)) {
+            return;
+        }
+        int index = rowList.getSelectedIndex();
+        project().rows.remove(row);
+        if (project().rows.isEmpty()) {
+            project().addRow();
+        }
+        showRows(index);
+        changed();
+    }
+
+    private void moveRow(int direction) {
+        int index = rowList.getSelectedIndex();
+        if (index >= 0 && index + direction >= 0 && index + direction < project().rows.size()) {
+            Collections.swap(project().rows, index, index + direction);
+            showRows(index + direction);
+            changed();
+        }
+    }
+
+    // ---------------------------------------------------------------- projects
+
+    private void showProject() {
+        updateTitle();
+        updateRecentMenu();
+        modPanel.show(project());
+        showRows(0);
+        for (MediaRow row : project().rows) {
+            boolean lost = row.appearances.values().stream()
+                    .anyMatch(picture -> picture.key.startsWith("generated:") && !Assets.isFile(picture.inventory));
+            if (lost && Assets.isFile(row.coverPath)) {
+                makeTextures(row, true);
+            }
+        }
+    }
+
+    private void updateTitle() {
+        String name = session.projectFile == null ? "New project" : session.projectFile.getFileName().toString();
+        setTitle((session.isModified() ? "*" : "") + name + " \u2013 New Music Builder");
+    }
+
+    private void updateRecentMenu() {
+        recentMenu.removeAll();
+        for (String path : session.recent) {
+            JMenuItem item = new JMenuItem(path);
+            item.addActionListener(event -> {
+                if (mayCloseProject()) {
+                    open(Path.of(path));
+                }
+            });
+            recentMenu.add(item);
+        }
+        recentMenu.setEnabled(!session.recent.isEmpty());
+    }
+
+    private void saveSession() {
+        updateTitle();
+        try {
+            session.save();
+        } catch (IOException e) {
+            log("Could not remember the current state: " + e.getMessage());
+        }
+    }
+
+    /** Offers to save the project. */
+    private boolean mayCloseProject() {
+        rowPanel.stopEditing();
+        if (!session.isModified()) {
+            return true;
+        }
+        int answer = JOptionPane.showConfirmDialog(this, "Save the changes to the current project?", "New Music Builder",
+                JOptionPane.YES_NO_CANCEL_OPTION);
+        return answer == JOptionPane.NO_OPTION || (answer == JOptionPane.YES_OPTION && save(session.projectFile));
+    }
+
+    private void newProject() {
+        if (mayCloseProject()) {
+            Project project = Project.createDefault();
+            // These are usually the same for all packs.
+            project.workshopFolder = project().workshopFolder;
+            project.author = project().author;
+            project.shopModId = project().shopModId;
+            session.project = project;
+            session.projectFile = null;
+            showProject();
+            saveSession();
+        }
+    }
+
+    private void openProject() {
+        if (mayCloseProject()) {
+            Path file = dialogs.openProject();
+            if (file != null) {
+                open(file);
+            }
+        }
+    }
+
+    private void open(Path file) {
+        try {
+            session.project = ProjectJson.load(file);
+        } catch (IOException e) {
+            session.recent.remove(file.toString());
+            updateRecentMenu();
+            JOptionPane.showMessageDialog(this, "The project cannot be opened.\n" + e.getMessage(), "Open project",
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        session.projectFile = file;
+        session.addRecent(file);
+        showProject();
+        saveSession();
+    }
+
+    /** @param file where to save, or null to ask */
+    private boolean save(Path file) {
+        rowPanel.stopEditing();
+        if (file == null) {
+            file = dialogs.saveProject(Names.fileComponent(project().modName, "My pack"));
+            if (file == null) {
+                return false;
+            }
+        }
+        try {
+            ProjectJson.save(project(), file);
+        } catch (IOException e) {
+            JOptionPane.showMessageDialog(this, "The project cannot be saved.\n" + e.getMessage(), "Save project",
+                    JOptionPane.ERROR_MESSAGE);
+            return false;
+        }
+        session.projectFile = file;
+        session.addRecent(file);
+        updateRecentMenu();
+        saveSession();
+        log("Saved " + file);
+        return true;
+    }
+
+    private void exit() {
+        if (exporter != null) {
+            int answer = JOptionPane.showConfirmDialog(this, "Cancel the export and exit?", "New Music Builder",
+                    JOptionPane.YES_NO_OPTION);
+            if (answer != JOptionPane.YES_OPTION) {
+                return;
+            }
+            exporter.cancel();
+        }
+        // Unsaved changes are not lost, the next start continues with them.
+        rowPanel.stopEditing();
+        saveSession();
+        dispose();
+        // Not System.exit: a cancelled export still has to clean up.
+    }
+
+    // ---------------------------------------------------------------- export
+
+    private void exportOrCancel() {
+        if (exporter != null) {
+            exportButton.setEnabled(false);
+            exporter.cancel();
+            return;
+        }
+        rowPanel.stopEditing();
+        // The export works on a copy, so that the project can be edited meanwhile.
+        Exporter next = new Exporter(ProjectJson.copy(project()), catalog, new Exporter.Listener() {
+            @Override
+            public void message(String text) {
+                SwingUtilities.invokeLater(() -> log(text));
+            }
+
+            @Override
+            public void problem(String text) {
+                message("Problem: " + text);
+            }
+
+            @Override
+            public void progress(int percent) {
+                SwingUtilities.invokeLater(() -> {
+                    if (exporter != null) {
+                        progress.setValue(percent);
+                        progress.setString("Songs " + percent + "%");
+                    }
+                });
+            }
+        });
+        List<String> problems = next.problems();
+        if (!problems.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                    this, String.join("\n", problems), "Cannot export yet", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (Files.exists(next.targetFolder()) && JOptionPane.showConfirmDialog(this,
+                "This folder exists already and will be replaced with everything in it:\n" + next.targetFolder(),
+                "Export", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        exporter = next;
+        exportButton.setText("Cancel");
+        openFolderButton.setEnabled(false);
+        progress.setValue(0);
+        progress.setString("Writing files");
+        new Thread(() -> export(next), "export").start();
+    }
+
+    private void export(Exporter running) {
+        String result;
+        try {
+            Exporter.Result done = running.run();
+            result = "Exported " + done.songs() + " songs and " + done.soldItems() + " shop items to " + done.folder()
+                    + " (" + Exporter.formatSize(done.bytes()) + ")"
+                    + (done.failedSongs() == 0 ? "" : ". " + done.failedSongs() + " songs are missing, see above.");
+        } catch (CancellationException e) {
+            result = "Export cancelled. Nothing was changed.";
+        } catch (IOException | RuntimeException e) {
+            result = "Export failed, nothing was changed: " + (e.getMessage() == null ? e : e.getMessage());
+        }
+        String text = result;
+        SwingUtilities.invokeLater(() -> {
+            exporter = null;
+            log(text);
+            progress.setValue(text.startsWith("Exported") ? 100 : 0);
+            progress.setString(text.startsWith("Exported") ? "Done" : "");
+            exportButton.setText("Export");
+            exportButton.setEnabled(true);
+            openFolderButton.setEnabled(true);
+        });
+    }
+
+    private void openExportFolder() {
+        if (!new File(project().workshopFolder.strip()).isDirectory()) {
+            log("Choose the Workshop folder first.");
+            return;
+        }
+        Path folder = new Exporter(project(), catalog, null).targetFolder();
+        if (!Files.isDirectory(folder)) {
+            log("There is no export in " + folder + " yet.");
+            return;
+        }
+        try {
+            Desktop.getDesktop().open(folder.toFile());
+        } catch (IOException | UnsupportedOperationException e) {
+            log("Cannot open " + folder);
+        }
+    }
+}

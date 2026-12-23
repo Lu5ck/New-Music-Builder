@@ -1,0 +1,49 @@
+name: Build
+
+# Builds the program and keeps it as an artifact of the run. It is not released on purpose, see LICENSE.md.
+on:
+  push:
+    branches: [java]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each system needs its own build, because the ffmpeg for that system is included.
+        include:
+          - name: windows
+            os: windows-latest
+          - name: linux
+            os: ubuntu-latest
+          - name: macos
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Test and build
+        run: mvn --batch-mode --no-transfer-progress verify
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NewMusicBuilder-${{ matrix.name }}
+          path: target/NewMusicBuilder.jar
+          if-no-files-found: error
+          retention-days: 30
