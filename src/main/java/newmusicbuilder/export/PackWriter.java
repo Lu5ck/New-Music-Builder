@@ -93,14 +93,13 @@ final class PackWriter {
                 .line("description=Generated with New Music Builder")
                 .line("author=" + project.author.strip());
         Set<String> required = modIds(project.parentModId);
-        Set<String> shop = hasShopItems ? modIds(project.shopModId) : Set.of();
-        required.addAll(shop);
-        if (!required.isEmpty()) {
-            text.line("require=" + String.join(",", required));
+        if (hasShopItems) {
+            required.addAll(modIds(project.shopModId));
         }
-        if (!shop.isEmpty()) {
-            // The shop mod clears the list of items when it loads.
-            text.line("loadModAfter=\\" + String.join(",\\", shop));
+        if (!required.isEmpty()) {
+            String ids = String.join(",", required);
+            // The order matters for the shop mod, which clears the list of items when it loads.
+            text.line("require=" + ids).line("loadModAfter=" + ids);
         }
         return text.toString();
     }
