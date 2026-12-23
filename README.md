@@ -39,7 +39,8 @@ ffmpeg is included, but only for the system the file was built for.
    folders on the tables.
 3. Choose a cover, and pictures for the items.
 4. Enter prices for what should be sold.
-5. **Export mod**. The pack is written to the Workshop folder. An older export with the same name is replaced.
+5. **Export mod**. The pack is written to the Workshop folder. An older export with the same name is replaced
+   with everything in it. If the files of some songs are missing, the program lists them and asks first.
 
 ### Projects
 

@@ -24,6 +24,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
@@ -563,9 +564,7 @@ public final class MainWindow extends JFrame {
                     this, String.join("\n", problems), "Cannot export yet", JOptionPane.WARNING_MESSAGE);
             return;
         }
-        if (Files.exists(next.targetFolder()) && JOptionPane.showConfirmDialog(this,
-                "This folder exists already and will be replaced with everything in it:\n" + next.targetFolder(),
-                "Export", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+        if (!mayExport(next)) {
             return;
         }
         exporter = next;
@@ -574,6 +573,31 @@ public final class MainWindow extends JFrame {
         progress.setValue(0);
         progress.setString("Writing files");
         new Thread(() -> export(next), "export").start();
+    }
+
+    /** Asks before anything gets lost. */
+    private boolean mayExport(Exporter next) {
+        boolean replaces = Files.exists(next.targetFolder());
+        List<Track> missing = next.missingSongs();
+        if (missing.isEmpty()) {
+            return !replaces || JOptionPane.showConfirmDialog(this,
+                    "This folder exists already and will be replaced with everything in it:\n" + next.targetFolder(),
+                    "Export", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
+        }
+        JTextArea list = new JTextArea(missing.stream()
+                .map(track -> (track.title.isEmpty() ? "(no title)" : track.title) + "  \u2013  "
+                        + (track.sourcePath.isBlank() ? "(no file)" : track.sourcePath))
+                .collect(Collectors.joining("\n")), Math.min(missing.size(), MAX_LISTED_FILES) + 1, 64);
+        list.setEditable(false);
+        list.setCaretPosition(0);
+        String text = "The files of these songs are missing (" + missing.size() + "). They will not be in the mod.";
+        if (replaces) {
+            text += "\nThis folder will be replaced. If it has converted copies of these songs, they will be deleted:\n"
+                    + next.targetFolder();
+        }
+        Object[] options = {"Export without them", "Cancel"};
+        return JOptionPane.showOptionDialog(this, new Object[] {text, new JScrollPane(list)}, "Songs are missing",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]) == 0;
     }
 
     private void export(Exporter running) {

@@ -173,6 +173,20 @@ class ExporterTest {
     }
 
     @Test
+    void listsSongsWhoseFilesAreGone() throws IOException {
+        assertEquals(List.of(), exporter().missingSongs());
+        Track gone = row.sideB.get(0);
+        gone.sourcePath = temp.resolve("gone.wav").toString();
+        assertEquals(List.of(gone), exporter().missingSongs());
+
+        Exporter.Result result = exporter().run();
+        assertEquals(1, result.songs());
+        assertEquals(1, result.failedSongs());
+        assertEquals(1, reported.size());
+        reported.clear();
+    }
+
+    @Test
     void reportsWhatIsMissing() {
         project.modName = "";
         project.modId = "has space";

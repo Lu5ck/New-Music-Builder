@@ -32,6 +32,7 @@ import newmusicbuilder.export.ExportPlan.Album;
 import newmusicbuilder.export.ExportPlan.Song;
 import newmusicbuilder.model.MediaRow;
 import newmusicbuilder.model.Project;
+import newmusicbuilder.model.Track;
 
 /**
  * Exports a pack into the workshop folder.
@@ -95,6 +96,15 @@ public final class Exporter {
             problems.add("The poster is missing: " + project.posterPath);
         }
         return problems;
+    }
+
+    /**
+     * The songs that would be left out because their files are gone. Replacing an older export
+     * deletes their converted copies as well, so ask before running the export.
+     */
+    public List<Track> missingSongs() {
+        return plan.albums.stream().flatMap(album -> album.songs().stream()).map(Song::track)
+                .filter(track -> !Assets.isFile(track.sourcePath)).toList();
     }
 
     private static boolean isFolder(String path) {
