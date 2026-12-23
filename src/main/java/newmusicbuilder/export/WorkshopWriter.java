@@ -1,8 +1,14 @@
 package newmusicbuilder.export;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import newmusicbuilder.export.ExportPlan.Album;
 import newmusicbuilder.export.ExportPlan.AlbumSide;
 import newmusicbuilder.export.ExportPlan.Song;
@@ -11,6 +17,8 @@ import newmusicbuilder.model.MediaRow;
 
 /** Writes {@code workshop.txt} with a description that lists the songs. */
 final class WorkshopWriter {
+    static final String FILE_NAME = "workshop.txt";
+
     /** Steam limits the length of a description. */
     private static final int MAX_LENGTH = 7400;
     private static final int MIN_SONGS_PER_TABLE = 3;
@@ -24,22 +32,41 @@ final class WorkshopWriter {
     private static final String BUILDER_IMAGE = "https://images.steamusercontent.com/ugc/10075766136295686800/"
             + "382CF43D2EAD857CD95D5F170DE94F741FFAA305" + IMAGE_OPTIONS;
 
+    private static final Pattern ID = Pattern.compile("(?m)^\\h*id=\\h*(\\d+)\\s*$");
+
     private final ExportPlan plan;
+    private final String workshopId;
     private final boolean mixedModes;
     private final Text text = new Text();
 
-    private WorkshopWriter(ExportPlan plan) {
+    private WorkshopWriter(ExportPlan plan, String workshopId) {
         this.plan = plan;
+        this.workshopId = workshopId;
         this.mixedModes = plan.albums.stream().map(Album::isSingle).distinct().count() == 2;
     }
 
-    static String write(ExportPlan plan) {
-        return new WorkshopWriter(plan).write();
+    static String write(ExportPlan plan, String workshopId) {
+        return new WorkshopWriter(plan, workshopId).write();
+    }
+
+    /**
+     * The ID that the game has written into the file after an upload. Without it, the next upload would make
+     * a new item in the Workshop.
+     *
+     * @return empty when there is no file or no ID
+     */
+    static String readId(Path file) throws IOException {
+        if (!Files.exists(file)) {
+            return "";
+        }
+        // Only the digits matter, so any encoding will do.
+        Matcher id = ID.matcher(Files.readString(file, StandardCharsets.ISO_8859_1));
+        return id.find() ? id.group(1) : "";
     }
 
     private String write() {
         String name = escape(plan.project.modName.strip());
-        text.line("version=1").line("id=").line("title=" + name);
+        text.line("version=1").line("id=" + workshopId).line("title=" + name);
         description("[h2]" + name + "[/h2]");
         description("");
         description("[table]");

@@ -28,7 +28,6 @@ import newmusicbuilder.assets.Assets;
 import newmusicbuilder.assets.PictureCatalog;
 import newmusicbuilder.audio.AudioFiles;
 import newmusicbuilder.audio.Ffmpeg;
-import newmusicbuilder.export.ExportPlan.Album;
 import newmusicbuilder.export.ExportPlan.Song;
 import newmusicbuilder.model.MediaRow;
 import newmusicbuilder.model.Project;
@@ -52,7 +51,7 @@ public final class Exporter {
     }
 
     /**
-     * @param songs songs in the pack
+     * @param songs songs in the pack; one that is used several times counts once
      * @param keptSongs how many of them are copies from the last export, because their files are gone
      * @param failedSongs songs that are missing in the pack because they could not be converted
      */
@@ -109,7 +108,7 @@ public final class Exporter {
      */
     public List<Track> missingSongs() {
         PreviousAudio previous = previousAudio();
-        return plan.albums.stream().flatMap(album -> album.songs().stream()).map(Song::track)
+        return plan.distinctSongs().stream().map(Song::track)
                 .filter(track -> !Assets.isFile(track.sourcePath) && findCopy(track, previous) == null).toList();
     }
 
@@ -155,7 +154,11 @@ public final class Exporter {
         try {
             listener.message("Writing scripts and textures...");
             PackWriter writer = new PackWriter(plan, catalog, staging);
-            int textures = writer.write();
+            String workshopId = WorkshopWriter.readId(target.resolve(WorkshopWriter.FILE_NAME));
+            if (!workshopId.isEmpty()) {
+                listener.message("The pack keeps its Workshop ID " + workshopId);
+            }
+            int textures = writer.write(workshopId);
             listener.message(textures + " textures, " + plan.soldItems().size() + " shop items");
             checkCancelled();
 
@@ -167,7 +170,7 @@ public final class Exporter {
             replace(staging, target);
             previous.save();
             return new Result(
-                    target, plan.songCount() - failed, kept.get(), failed, plan.soldItems().size(), size(target));
+                    target, plan.distinctSongs().size() - failed, kept.get(), failed, plan.soldItems().size(), size(target));
         } finally {
             tryDelete(staging);
         }
@@ -183,10 +186,7 @@ public final class Exporter {
 
     /** @return the number of songs that failed */
     private int exportSongs(Path folder, PreviousAudio previous) throws IOException {
-        List<Song> songs = new ArrayList<>();
-        for (Album album : plan.albums) {
-            songs.addAll(album.songs());
-        }
+        List<Song> songs = List.copyOf(plan.distinctSongs());
         AtomicIntegerArray percentages = new AtomicIntegerArray(songs.size());
         AtomicInteger failed = new AtomicInteger();
         int threads = Math.min(4, Math.max(2, Runtime.getRuntime().availableProcessors() - 1));

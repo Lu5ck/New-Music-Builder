@@ -87,11 +87,33 @@ class ExportPlanTest {
             MediaRow row = row("Same");
             row.singles = singles;
             row.sideA.add(track("Same"));
+            row.sideA.get(0).sourcePath = row.id + ".mp3";
         }
         List<ExportPlan.Album> albums = plan().albums;
         assertEquals(4, albums.stream().map(album -> album.id.toLowerCase(Locale.ROOT)).distinct().count());
         assertEquals(4, albums.stream().map(album -> album.songs().get(0).file()).distinct().count());
         assertNotEquals(albums.get(0).luaFile, albums.get(1).luaFile);
+    }
+
+    @Test
+    void songsFromTheSameFileShareTheFirstOnesFile() {
+        MediaRow singles = row("Singles");
+        singles.singles = true;
+        singles.sideA.add(track("One"));
+        MediaRow album = row("Album");
+        album.sideA.addAll(List.of(track("One"), track("Two")));
+        album.sideB.add(track("Two"));
+        // Songs without a file have nothing in common.
+        for (String title : List.of("Three", "Four")) {
+            album.sideB.add(track(title));
+            album.sideB.get(album.sideB.size() - 1).sourcePath = "";
+        }
+        List<ExportPlan.Album> albums = plan().albums;
+        assertEquals("One.ogg", albums.get(0).songs().get(0).file());
+        List<String> files = albums.get(1).songs().stream().map(ExportPlan.Song::file).toList();
+        assertEquals(List.of("One.ogg", "Album/A-Side/AlbumSideA2Two.ogg", "Album/A-Side/AlbumSideA2Two.ogg",
+                "Album/B-Side/AlbumSideB2Three.ogg", "Album/B-Side/AlbumSideB3Four.ogg"), files);
+        assertEquals(4, plan().distinctSongs().size());
     }
 
     @Test

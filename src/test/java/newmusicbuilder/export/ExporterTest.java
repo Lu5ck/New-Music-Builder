@@ -9,6 +9,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -80,12 +81,15 @@ class ExporterTest {
         project.workshopFolder = Files.createDirectory(temp.resolve("Workshop")).toString();
         row = project.addRow();
         row.name = "Album";
-        for (List<Track> side : List.of(row.sideA, row.sideB)) {
-            Track track = new Track();
-            track.sourcePath = song.toString();
-            track.title = "Song";
-            side.add(track);
-        }
+        row.sideA.add(track(song));
+        row.sideB.add(track(Files.copy(song, temp.resolve("other.wav"))));
+    }
+
+    private static Track track(Path file) {
+        Track track = new Track();
+        track.sourcePath = file.toString();
+        track.title = "Song";
+        return track;
     }
 
     @AfterEach
@@ -231,6 +235,36 @@ class ExporterTest {
         // Nothing is left to keep when the pack is gone.
         project.modName = "Another Pack";
         assertEquals(List.of(copied), exporter().missingSongs());
+    }
+
+    @Test
+    void storesSongsThatAreUsedTwiceOnlyOnce() throws IOException {
+        MediaRow singles = project.addRow();
+        singles.singles = true;
+        singles.sideA.add(track(temp.resolve("folder/../song.wav")));
+        Exporter.Result result = exporter().run();
+        assertEquals(2, result.songs());
+        assertEquals(2, songs(result.folder()).size());
+
+        // A missing song is listed once, too.
+        Files.delete(temp.resolve("song.wav"));
+        project.modName = "Another Pack";
+        assertEquals(1, exporter().missingSongs().size());
+    }
+
+    @Test
+    void keepsTheWorkshopIdOfTheOldExport() throws IOException {
+        Path file = exporter().run().folder().resolve("workshop.txt");
+        String text = Files.readString(file);
+        assertTrue(text.startsWith("version=1\nid=\ntitle=My Pack\n"), text);
+
+        // As the game writes it on Windows.
+        Files.writeString(file, "version=1\r\nid=3661434745\r\ntitle=My Pack\r\ndescription=\u00e9 ?id=1\r\n",
+                StandardCharsets.ISO_8859_1);
+        for (int i = 0; i < 2; i++) {
+            exporter().run();
+            assertEquals(text.replace("id=\n", "id=3661434745\n"), Files.readString(file));
+        }
     }
 
     private static Map<String, byte[]> songs(Path folder) throws IOException {

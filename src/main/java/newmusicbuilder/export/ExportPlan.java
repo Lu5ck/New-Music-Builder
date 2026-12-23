@@ -1,8 +1,13 @@
 package newmusicbuilder.export;
 
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -26,6 +31,8 @@ public final class ExportPlan {
     public final String moduleId;
     /** Every mixtape row is one album; every song of a singles row is an album of its own. */
     public final List<Album> albums = new ArrayList<>();
+    /** Source files and their files in the pack. */
+    private final Map<Object, String> filesBySource = new HashMap<>();
 
     private ExportPlan(Project project) {
         this.project = project;
@@ -35,7 +42,8 @@ public final class ExportPlan {
     /**
      * @param number position in the album, counting through both sides
      * @param sound ID of the sound; single songs have one sound per item instead, named like the item
-     * @param file path of the audio file inside {@code media/sound/<module>}
+     * @param file path of the audio file inside {@code media/sound/<module>}, the same for all songs that are made
+     *     from the same source file
      * @param labelKey translation key of the title
      */
     public record Song(Track track, String title, int number, String sound, String file, String labelKey) {}
@@ -122,8 +130,13 @@ public final class ExportPlan {
         }
     }
 
-    public int songCount() {
-        return albums.stream().mapToInt(album -> album.songs().size()).sum();
+    /** The songs without repetitions: one for each audio file in the pack. */
+    public Collection<Song> distinctSongs() {
+        Map<String, Song> songs = new LinkedHashMap<>();
+        for (Album album : albums) {
+            album.songs().forEach(song -> songs.putIfAbsent(song.file(), song));
+        }
+        return songs.values();
     }
 
     /** All items that have a price. */
@@ -202,8 +215,21 @@ public final class ExportPlan {
 
     private Song song(Album album, Track track, String title, int number, String file) {
         String suffix = String.format(Locale.ROOT, "%02d", number);
-        return new Song(track, title, number, moduleId + album.id + suffix, file,
+        String sharedFile = filesBySource.computeIfAbsent(sourceKey(track, file), key -> file);
+        return new Song(track, title, number, moduleId + album.id + suffix, sharedFile,
                 "UI_" + moduleId + "_" + album.id + "_Song_" + suffix);
+    }
+
+    /** Equal for songs that are made from the same file. */
+    private static Object sourceKey(Track track, String file) {
+        if (track.sourcePath.isBlank()) {
+            return file;
+        }
+        try {
+            return Path.of(track.sourcePath).toAbsolutePath().normalize();
+        } catch (InvalidPathException e) {
+            return track.sourcePath;
+        }
     }
 
     private static String title(Track track, String fallback) {

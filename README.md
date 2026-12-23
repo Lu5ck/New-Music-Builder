@@ -2,7 +2,7 @@
 
 # New Music Builder (Java)
 
-A Java port of New Music Builder, the builder software for
+A Java port of New Music Builder 0.4.3, the builder software for
 [Tali's New Music](https://steamcommunity.com/sharedfiles/filedetails/?id=3739256725). It makes music packs for
 Project Zomboid (Build 42): cassettes, vinyl records and CDs with one or more songs.
 
@@ -95,8 +95,11 @@ The shop mod starts with an empty list, so the pack has to load after it. The ex
       textures/   pictures made from covers and your own pictures
 ```
 
-`workshop.txt` is written anew with each export, without the ID that Steam gives to an uploaded item. Keep a copy of that
-ID to update the item later.
+`workshop.txt` is written anew with each export. The ID that Steam gives to an uploaded item is taken over from the old
+file, so the next upload updates that item. This needs the same mod name and Workshop folder, because that is where the
+old file is.
+
+A song that is used several times, for example as a single and on a mixtape, is stored once.
 
 ## Build it
 

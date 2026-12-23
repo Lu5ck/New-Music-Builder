@@ -20,48 +20,11 @@ final class LuaWriter {
     private static final String SINGLES_HEADER = """
             pcall(require, "TCMusicDefenitions")
             pcall(require, "shared/contracts/NMCoverViewResolver")
-            local CASSETTE_CARRIER = "tsarcraft_music_01_62"
-            local VINYL_CARRIER = "tsarcraft_music_01_63"
-            local CD_CARRIER = "tsarcraft_music_01_64"
 
             GlobalMusic = GlobalMusic or {}
 
-            local function norm(value)
-                local text = tostring(value or "")
-                if text == "" then
-                    return ""
-                end
-                return text
-            end
-
-            local function shortType(itemType)
-                local name = norm(itemType)
-                local dotPos = string.find(name, ".", 1, true)
-                if dotPos then
-                    return string.sub(name, dotPos + 1)
-                end
-                return name
-            end
-
-            local function registerCarrier(itemType, carrier)
-                local key = shortType(itemType)
-                if key == "" or carrier == "" then
-                    return
-                end
-                GlobalMusic[key] = carrier
-            end
-
-            local function registerCover(mediaFullType, texture)
-                if mediaFullType == "" or texture == "" then
-                    return
-                end
-                if NMCoverViewResolver and NMCoverViewResolver.registerLinkedCover then
-                    NMCoverViewResolver.registerLinkedCover(mediaFullType, texture)
-                end
-            end
-
             -- Singles runtime:
-            -- Direct legacy-flat registrations for fast load.
+            -- Direct one-track registrations with item-type-matched sound ids.
 
             """;
 
@@ -76,7 +39,7 @@ final class LuaWriter {
     /** File names without extension, and their content. */
     Map<String, String> files() {
         Map<String, Text> files = new LinkedHashMap<>();
-        for (Album album : plan.albums) {
+        for (Album album : albumsBeforeSingles()) {
             if (album.isSingle()) {
                 Text file = files.computeIfAbsent(album.luaFile, name -> new Text().append(SINGLES_HEADER));
                 addSingle(file, album);
@@ -90,6 +53,12 @@ final class LuaWriter {
         return result;
     }
 
+    private List<Album> albumsBeforeSingles() {
+        List<Album> ordered = new ArrayList<>(plan.albums);
+        ordered.sort((a, b) -> Boolean.compare(a.isSingle(), b.isSingle()));
+        return ordered;
+    }
+
     private String bootstrap(Iterable<String> files) {
         List<Album> albums = plan.albums.stream().filter(album -> !album.isSingle()).toList();
         Text text = new Text().line("pcall(require, \"shared/contracts/NMMediaContract\")");
@@ -99,12 +68,11 @@ final class LuaWriter {
         files.forEach(file -> text.line("require \"%s\"", file));
         text.line("")
                 .line("-- Pack bootstrap:")
-                .line("-- Mixtapes stay on NMAlbumPackBuilder; Singles self-register on require.")
-                .line("local PACK_MODULE = \"%s\"", plan.moduleId);
+                .line("-- Mixtapes stay on NMAlbumPackBuilder; Singles self-register directly.")
+                .line("");
         if (!albums.isEmpty()) {
-            text.line("")
-                    .line("NMAlbumPackBuilder.registerAlbumPack({")
-                    .line("    module = PACK_MODULE,")
+            text.line("NMAlbumPackBuilder.registerAlbumPack({")
+                    .line("    module = %s,", quote(plan.moduleId))
                     .line("    albums = {");
             albums.forEach(album -> text.line("        %s,", tableName(album)));
             text.line("    },").line("})");
@@ -187,8 +155,9 @@ final class LuaWriter {
     private void addSingle(Text text, Album album) {
         for (MediaKind media : album.media()) {
             String item = album.items(media).get(0).id();
-            text.line("registerCarrier(%s, %s_CARRIER)", quote(item), media.name())
-                    .line("registerCover(%s, %s)", quote(plan.moduleId + "." + item), quote(textures.cover(album)))
+            text.line("GlobalMusic[%s] = \"nm_carrier_%s\"", quote(item), media.id)
+                    .line("if NMCoverViewResolver then NMCoverViewResolver.registerLinkedCover(%s, %s) end",
+                            quote(plan.moduleId + "." + item), quote(textures.cover(album)))
                     .line("");
         }
     }
@@ -196,9 +165,7 @@ final class LuaWriter {
     /** Translation keys of the song titles. */
     Map<String, String> labels() {
         Map<String, String> labels = new LinkedHashMap<>();
-        List<Album> ordered = new ArrayList<>(plan.albums);
-        ordered.sort((a, b) -> Boolean.compare(a.isSingle(), b.isSingle()));
-        for (Album album : ordered) {
+        for (Album album : albumsBeforeSingles()) {
             if (!album.media().isEmpty()) {
                 album.songs().forEach(song -> labels.put(song.labelKey(), song.title()));
             }

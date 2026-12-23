@@ -48,11 +48,14 @@ final class PackWriter {
         return media.resolve("sound").resolve(plan.moduleId);
     }
 
-    /** @return the number of exported textures */
-    int write() throws IOException {
+    /**
+     * @param workshopId ID of the item in the Steam Workshop, or empty when it was never uploaded
+     * @return the number of exported textures
+     */
+    int write(String workshopId) throws IOException {
         List<Item> soldItems = plan.soldItems();
         writeText(modFolder.resolve("42/mod.info"), modInfo(!soldItems.isEmpty()));
-        writeText(root.resolve("workshop.txt"), WorkshopWriter.write(plan));
+        writeText(root.resolve(WorkshopWriter.FILE_NAME), WorkshopWriter.write(plan, workshopId));
 
         Poster poster = Poster.create(project.posterPath.strip(), project.modName, project.writeNameOnPoster);
         poster.save(root.resolve("preview.png"), 256);

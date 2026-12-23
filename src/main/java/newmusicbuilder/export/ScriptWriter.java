@@ -40,18 +40,26 @@ final class ScriptWriter {
         }
     }
 
-    String items() {
+    private Text header() {
         return new Text()
                 .line("module %s", plan.moduleId)
                 .line("{")
-                .line("    imports { Base }")
+                .line("    imports")
+                .line("    {")
+                .line("        Base")
+                .line("    }")
+                .line("");
+    }
+
+    String items() {
+        return header()
                 .append(items)
                 .line("}")
                 .toString();
     }
 
     String models() {
-        Text text = new Text().line("module %s", plan.moduleId).line("{").line("    imports { Base }");
+        Text text = header();
         models.values().forEach(text::append);
         return text.line("}").toString();
     }
@@ -86,7 +94,8 @@ final class ScriptWriter {
                 .line("        DisplayName = %s,", Names.collapseWhitespace(displayName.replace(",", " - ")).strip())
                 .line("        WorldStaticModel = %s.%s,", plan.moduleId, model)
                 .line("        CanSpawn = true,")
-                .line("    }");
+                .line("    }")
+                .line("");
     }
 
     private void addSound(Text text, String id, Song song) {
@@ -136,10 +145,18 @@ final class ScriptWriter {
                 .line("        texture = %s/%s,", Textures.folder(kind), texture)
                 .line("        scale = %s,", scale);
         if (kind == AppearanceKind.CASSETTE) {
-            text.line("        attachment world { offset = 0.0 0.10 0.0, rotate = 180.0 0.0 0.0, }");
+            addAttachment(text, "0.0 0.10 0.0", "180.0 0.0 0.0");
         } else if (kind == AppearanceKind.CASE) {
-            text.line("        attachment world { offset = 0.0 0.0 0.0, rotate = 0.0 0.0 0.0, }");
+            addAttachment(text, "0.0 0.0 0.0", "0.0 0.0 0.0");
         }
-        return text.line("    }").toString();
+        return text.line("    }").line("").toString();
+    }
+
+    private static void addAttachment(Text text, String offset, String rotate) {
+        text.line("        attachment world")
+                .line("        {")
+                .line("            offset = %s,", offset)
+                .line("            rotate = %s,", rotate)
+                .line("        }");
     }
 }
