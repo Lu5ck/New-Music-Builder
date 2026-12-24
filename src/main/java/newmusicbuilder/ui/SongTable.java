@@ -37,6 +37,7 @@ import newmusicbuilder.assets.Assets;
 import newmusicbuilder.audio.AudioFiles;
 import newmusicbuilder.model.MediaKind;
 import newmusicbuilder.model.Track;
+import newmusicbuilder.project.NaturalOrder;
 
 /** The songs of one side, or all songs of a singles row. */
 final class SongTable extends JPanel {
@@ -206,7 +207,7 @@ final class SongTable extends JPanel {
 
     // ---------------------------------------------------------------- actions
 
-    private void add(List<File> files) {
+    void add(List<File> files) {
         List<Track> added = new ArrayList<>();
         for (File file : FileDrop.expand(files)) {
             if (AudioFiles.isSupported(file.getPath())) {
@@ -261,9 +262,9 @@ final class SongTable extends JPanel {
         stopEditing();
         Comparator<Track> order = switch (column) {
             case NUMBER -> null;
-            case TITLE -> Comparator.comparing(track -> track.title, FileDrop.NATURAL_ORDER);
+            case TITLE -> Comparator.comparing(track -> track.title, NaturalOrder.COMPARATOR);
             case LENGTH -> Comparator.comparingInt(AudioFiles::seconds);
-            case FILE -> Comparator.comparing(track -> track.sourcePath, FileDrop.NATURAL_ORDER);
+            case FILE -> Comparator.comparing(track -> track.sourcePath, NaturalOrder.COMPARATOR);
             case CASSETTE_PRICE, VINYL_PRICE, CD_PRICE -> Comparator.comparing(
                     track -> track.prices.get(column.media), Comparator.nullsFirst(Comparator.naturalOrder()));
         };

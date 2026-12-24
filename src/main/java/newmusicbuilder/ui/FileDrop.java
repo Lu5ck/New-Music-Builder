@@ -8,22 +8,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import javax.swing.DropMode;
 import javax.swing.JComponent;
+import javax.swing.JList;
 import javax.swing.SwingUtilities;
 import javax.swing.TransferHandler;
+import newmusicbuilder.project.NaturalOrder;
 
 /** Lets files be dropped onto a component. */
 final class FileDrop extends TransferHandler {
-    private static final Pattern NUMBER = Pattern.compile("\\d+");
-
-    /** Compares numbers by their value, so that "2" comes before "10". */
-    static final Comparator<String> NATURAL_ORDER = Comparator
-            .comparing((String text) -> padNumbers(text), String.CASE_INSENSITIVE_ORDER)
-            .thenComparing(Comparator.naturalOrder());
-
     private final Consumer<List<File>> action;
 
     private FileDrop(Consumer<List<File>> action) {
@@ -34,14 +29,39 @@ final class FileDrop extends TransferHandler {
         component.setTransferHandler(new FileDrop(action));
     }
 
+    /** Lets files be dropped onto the entries of a list. The action gets the index of the entry. */
+    static void acceptOnEntries(JList<?> list, BiConsumer<Integer, List<File>> action) {
+        list.setDropMode(DropMode.ON);
+        list.setTransferHandler(new TransferHandler() {
+            @Override
+            public boolean canImport(TransferSupport support) {
+                return support.isDrop() && support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
+                        && ((JList.DropLocation) support.getDropLocation()).getIndex() >= 0;
+            }
+
+            @Override
+            public boolean importData(TransferSupport support) {
+                if (!canImport(support)) {
+                    return false;
+                }
+                int index = ((JList.DropLocation) support.getDropLocation()).getIndex();
+                return receive(support, files -> action.accept(index, files));
+            }
+        });
+    }
+
     @Override
     public boolean canImport(TransferSupport support) {
         return support.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public boolean importData(TransferSupport support) {
+        return receive(support, action);
+    }
+
+    @SuppressWarnings("unchecked")
+    static boolean receive(TransferSupport support, Consumer<List<File>> action) {
         try {
             List<File> files =
                     (List<File>) support.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
@@ -57,7 +77,7 @@ final class FileDrop extends TransferHandler {
     static List<File> expand(List<File> files) {
         List<File> expanded = new ArrayList<>();
         List<File> sorted = new ArrayList<>(files);
-        sorted.sort(Comparator.comparing(File::getPath, NATURAL_ORDER));
+        sorted.sort(Comparator.comparing(File::getPath, NaturalOrder.COMPARATOR));
         for (File file : sorted) {
             File[] children = file.isDirectory() ? file.listFiles() : null;
             if (children != null) {
@@ -67,10 +87,5 @@ final class FileDrop extends TransferHandler {
             }
         }
         return expanded;
-    }
-
-    private static String padNumbers(String text) {
-        return NUMBER.matcher(text).replaceAll(match -> Matcher.quoteReplacement(
-                "0".repeat(Math.max(0, 12 - match.group().length())) + match.group()));
     }
 }

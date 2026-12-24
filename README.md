@@ -46,6 +46,15 @@ A song whose file is missing is kept from the last export of the same pack, with
 works for packs with the same mod name, mod ID and Workshop folder that were exported with this version of the program.
 If there is no such copy, the program lists the songs and asks before it exports without them.
 
+### Library
+
+The library below the list of albums is for picking songs. Add folders with **Add folder...**, or drop folders and songs
+on it. Then drag songs or whole folders from there to a table or to an album in the list, or select them and use the
+**Add to ...** buttons. Songs of the album that is shown are grey, and can be hidden.
+
+The library is the same for all projects. It only refers to the files: nothing is copied, moved or deleted. Use
+**Refresh** after adding files to a folder.
+
 ### Projects
 
 **Open project (.json)...** and **Save project (.json)** are next to the tabs and in the **File** menu. The program also

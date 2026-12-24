@@ -19,8 +19,10 @@ import javax.swing.JRadioButton;
 import javax.swing.JSplitPane;
 import javax.swing.JTextField;
 import newmusicbuilder.assets.Assets;
+import newmusicbuilder.audio.AudioFiles;
 import newmusicbuilder.model.MediaKind;
 import newmusicbuilder.model.MediaRow;
+import newmusicbuilder.model.Side;
 import newmusicbuilder.model.Track;
 import newmusicbuilder.project.RowModes;
 
@@ -69,7 +71,9 @@ final class RowPanel extends JPanel implements SongTable.Owner {
             row.coverPath = text.strip();
             coverChanged();
         }));
-        FileDrop.accept(cover, files -> cover.setText(files.get(0).getPath()));
+        // A song that was meant for a table does not replace the cover.
+        FileDrop.accept(cover, files -> files.stream().map(File::getPath).filter(path -> !AudioFiles.isSupported(path))
+                .findFirst().ifPresent(cover::setText));
         JPanel coverRow = new JPanel(new BorderLayout(6, 0));
         makeTextures = Ui.button("Make textures", "Make the pictures of the items from the cover",
                 event -> window.makeTextures(row, false));
@@ -211,6 +215,7 @@ final class RowPanel extends JPanel implements SongTable.Owner {
             prices.get(kind).setEnabled(row.isEnabled(kind));
         }
         singleSongs.repaint();
+        window.albumChanged(row);
     }
 
     private void changeMode(boolean toSingles) {
@@ -244,6 +249,11 @@ final class RowPanel extends JPanel implements SongTable.Owner {
     }
 
     // ---------------------------------------------------------------- songs
+
+    /** @param side is ignored for singles, which are all in one list */
+    void addSongs(List<File> files, Side side) {
+        (row.singles ? singleSongs : side == Side.A ? sideA : sideB).add(files);
+    }
 
     private void addToA(List<Track> tracks) {
         sideA.addTracks(tracks);

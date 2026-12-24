@@ -37,6 +37,18 @@ final class FileDialogs {
         return List.of(chooser.getSelectedFiles());
     }
 
+    /** @return empty when cancelled */
+    List<File> musicFolders() {
+        JFileChooser chooser = chooser("Add folders to the library", session.songFolder);
+        chooser.setMultiSelectionEnabled(true);
+        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        if (chooser.showOpenDialog(parent) != JFileChooser.APPROVE_OPTION) {
+            return List.of();
+        }
+        session.songFolder = chooser.getCurrentDirectory().getPath();
+        return List.of(chooser.getSelectedFiles());
+    }
+
     /** @return the path, or null when cancelled */
     String image(String title) {
         JFileChooser chooser = chooser(title, session.imageFolder);

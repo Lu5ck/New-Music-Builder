@@ -13,7 +13,7 @@ import java.util.List;
 import newmusicbuilder.AppDirs;
 import newmusicbuilder.model.Project;
 
-/** What the program remembers until the next start: the open project, recent projects and folders. */
+/** What the program remembers until the next start: the open project, recent projects and folders, and the library. */
 public final class Session {
     private static final int MAX_RECENT = 10;
 
@@ -24,6 +24,7 @@ public final class Session {
     public String songFolder = "";
     public String imageFolder = "";
     public String projectFolder = "";
+    public final Library library = new Library();
 
     private static Path file() {
         return AppDirs.state().resolve("session.json");
@@ -47,6 +48,9 @@ public final class Session {
                 if (json.get("recent") instanceof JsonArray paths) {
                     paths.forEach(entry -> session.recent.add(entry.getAsString()));
                 }
+                if (json.get("library") instanceof JsonArray paths) {
+                    paths.forEach(entry -> session.library.restore(entry.getAsString()));
+                }
             }
         } catch (IOException | JsonParseException | IllegalStateException | IllegalArgumentException e) {
             return new Session();
@@ -63,6 +67,9 @@ public final class Session {
         JsonArray paths = new JsonArray();
         recent.forEach(paths::add);
         json.add("recent", paths);
+        JsonArray libraryPaths = new JsonArray();
+        library.paths().forEach(path -> libraryPaths.add(path.toString()));
+        json.add("library", libraryPaths);
         json.add("project", ProjectJson.toJson(project));
         ProjectJson.write(file(), json);
     }

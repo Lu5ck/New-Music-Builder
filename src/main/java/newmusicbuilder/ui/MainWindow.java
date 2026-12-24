@@ -61,6 +61,7 @@ import newmusicbuilder.model.AppearanceKind;
 import newmusicbuilder.model.GeneratedImage;
 import newmusicbuilder.model.MediaRow;
 import newmusicbuilder.model.Project;
+import newmusicbuilder.model.Side;
 import newmusicbuilder.model.Track;
 import newmusicbuilder.project.MissingFiles;
 import newmusicbuilder.project.ProjectJson;
@@ -90,6 +91,7 @@ public final class MainWindow extends JFrame {
             Ui.button("Open folder", "Open the exported pack", event -> openExportFolder());
     private final ModPanel modPanel;
     private final RowPanel rowPanel;
+    private final LibraryPanel libraryPanel;
     private Exporter exporter;
 
     public MainWindow() {
@@ -108,6 +110,7 @@ public final class MainWindow extends JFrame {
         saveTimer.setRepeats(false);
         setJMenuBar(createMenu());
 
+        libraryPanel = new LibraryPanel(this, session.library);
         rowPanel = new RowPanel(this);
         modPanel = new ModPanel(this);
         JTabbedPane tabs = new JTabbedPane();
@@ -150,7 +153,7 @@ public final class MainWindow extends JFrame {
         showProject();
     }
 
-    private static Thread daemon(Runnable task) {
+    static Thread daemon(Runnable task) {
         Thread thread = new Thread(task, "background");
         thread.setDaemon(true);
         return thread;
@@ -177,17 +180,27 @@ public final class MainWindow extends JFrame {
                 rowPanel.show(rowList.getSelectedValue());
             }
         });
-        JPanel left = new JPanel(new BorderLayout(0, 6));
-        left.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 0));
+        FileDrop.acceptOnEntries(rowList, (index, files) -> {
+            rowList.setSelectedIndex(index);
+            addSongs(files, Side.A);
+        });
+        JPanel albums = new JPanel(new BorderLayout(0, 6));
+        albums.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 0));
         JPanel buttons = Ui.row(
                 Ui.button("Add", "Add an album or a list of singles", event -> addRow()),
                 Ui.button("Remove", "Remove the selected entry", event -> removeRow()),
                 Ui.button("Up", null, event -> moveRow(-1)),
                 Ui.button("Down", null, event -> moveRow(1)));
-        left.add(buttons, BorderLayout.NORTH);
-        left.add(new JScrollPane(rowList, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+        albums.add(buttons, BorderLayout.NORTH);
+        albums.add(new JScrollPane(rowList, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER), BorderLayout.CENTER);
-        int width = buttons.getPreferredSize().width + 8;
+        JSplitPane left = new JSplitPane(JSplitPane.VERTICAL_SPLIT, albums, libraryPanel);
+        left.setDividerSize(8);
+        left.setDividerLocation(170);
+        left.setResizeWeight(0.3);
+        albums.setMinimumSize(new Dimension(0, 90));
+        libraryPanel.setMinimumSize(new Dimension(0, 230));
+        int width = Math.max(buttons.getPreferredSize().width + 8, libraryPanel.getPreferredSize().width);
         left.setMinimumSize(new Dimension(width, 0));
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, rowPanel);
         split.setDividerLocation(width);
@@ -253,6 +266,16 @@ public final class MainWindow extends JFrame {
     /** The name, type or number of songs of a row is different now. */
     void rowChanged() {
         rowList.repaint();
+    }
+
+    /** Another row is shown now, or it has other songs. */
+    void albumChanged(MediaRow row) {
+        libraryPanel.showAlbum(row);
+    }
+
+    /** Adds songs to the row that is shown. */
+    void addSongs(List<File> files, Side side) {
+        rowPanel.addSongs(files, side);
     }
 
     void log(String text) {
